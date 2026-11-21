@@ -1,0 +1,51 @@
+// src/routes/admin.routes.ts
+// Admin dashboard API. Every route needs a signed-in user whose role is "admin".
+import { Router } from "express";
+import { requireAdmin, verifyToken } from "../middlewares/verifyToken";
+import * as admin from "../controllers/adminController";
+
+const adminRoutes = Router();
+
+adminRoutes.use(verifyToken, requireAdmin);
+
+/**
+ * @swagger
+ * tags:
+ *   - name: Admin
+ *     description: Admin dashboard (role "admin" only)
+ */
+
+// ── Stats (read only) ────────────────────────────────────────────────────────
+adminRoutes.get("/stats/overview", admin.getOverview);
+adminRoutes.get("/stats/timeseries", admin.getTimeseries);        // ?metric=users|logins|properties|reviews|contacts|alerts&days=30
+adminRoutes.get("/stats/breakdowns", admin.getBreakdowns);
+adminRoutes.get("/stats/leaderboards", admin.getLeaderboards);    // ?limit=10
+adminRoutes.get("/stats/notifications", admin.getNotificationStats); // ?days=30
+adminRoutes.get("/system", admin.getSystemHealth);
+
+// ── Users ────────────────────────────────────────────────────────────────────
+adminRoutes.get("/users", admin.listUsers);                       // ?q=&role=&status=&sort=last_login&page=&limit=
+adminRoutes.get("/users/:id", admin.getUser);
+adminRoutes.patch("/users/:id/role", admin.setUserRole);          // { role: "admin" | "user" }
+adminRoutes.post("/users/:id/suspend", admin.suspendUser);        // { reason, hideListings? }
+adminRoutes.post("/users/:id/unsuspend", admin.unsuspendUser);
+adminRoutes.post("/users/:id/notify", admin.notifyUser);          // { title, body, path? }
+
+// ── Properties ───────────────────────────────────────────────────────────────
+adminRoutes.get("/properties", admin.listProperties);             // ?q=&status=&category=&listed_for=&country=&user=&stale=true
+adminRoutes.patch("/properties/:id/status", admin.setPropertyStatus); // { status }
+adminRoutes.delete("/properties/:id", admin.deleteProperty);      // { reason? }
+adminRoutes.post("/properties/expire-stale", admin.expireStale);
+
+// ── Reviews & landmarks ─────────────────────────────────────────────────────
+adminRoutes.get("/reviews", admin.listReviews);                   // ?q=&maxRating=&property=&sender=
+adminRoutes.delete("/reviews/:id", admin.deleteReview);           // { reason? }
+adminRoutes.get("/landmarks", admin.listLandmarks);               // ?q=&category=
+adminRoutes.delete("/landmarks/:id", admin.deleteLandmark);
+
+// ── Notifications, jobs, audit ──────────────────────────────────────────────
+adminRoutes.post("/notifications/broadcast", admin.broadcast);    // { title, body, path? }
+adminRoutes.post("/jobs/:name/run", admin.runJobNow);
+adminRoutes.get("/audit", admin.listAudit);                       // ?action=&target_type=&target_id=
+
+export default adminRoutes;

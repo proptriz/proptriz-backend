@@ -40,6 +40,11 @@ export const verifyToken = async (
       return res.status(401).json({ message: "Unauthorized" });
     }
 
+    if (currentUser.status === "suspended") {
+      logger.warn(`Suspended user ${currentUser._id} tried to access a protected route.`);
+      return res.status(403).json({ message: "Account suspended", code: "ACCOUNT_SUSPENDED" });
+    }
+
     // Attach currentUser to the request object
     req.currentUser = currentUser;
     req.token = token;
@@ -82,6 +87,22 @@ export const verifyAdminToken = (
   }
 
   logger.info("Admin credentials verified successfully.");
+  next();
+};
+
+/**
+ * Use after `verifyToken`. Lets through only users whose role is "admin".
+ * Admins are made with `npm run make-admin -- <email|userId>` (src/cli/makeAdmin.ts).
+ */
+export const requireAdmin = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  if (req.currentUser?.role !== "admin") {
+    logger.warn(`Non-admin user ${req.currentUser?._id} tried to access an admin route.`);
+    return res.status(403).json({ message: "Forbidden" });
+  }
   next();
 };
 
