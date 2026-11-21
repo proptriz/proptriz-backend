@@ -1,0 +1,63 @@
+# Admin dashboard API
+
+Base path: `/api/v1/admin`. Every route runs `verifyToken` then `requireAdmin`, so the caller
+must be signed in (cookie or `Authorization: Bearer <jwt>`) **and** have `User.role === "admin"`.
+Non-admins get `403`. The frontend dashboard lives at `/admin` (proptriz-test.netlify.app/admin,
+proptriz.com/admin).
+
+## Making the first admin
+
+```bash
+npm run make-admin -- someone@example.com      # email, user id or Pi username
+npm run make-admin -- someone@example.com --revoke
+```
+
+Uses `MONGODB_URI` from `.env`. Run it once per environment (staging and production databases are separate).
+After that, admins can promote others from the Users page. The API refuses to remove your own
+admin role, to demote the last admin, or to suspend an admin.
+
+## Account suspension
+
+`User.status` is `active` (default) or `suspended`. A suspended user:
+
+- gets `403 { code: "ACCOUNT_SUSPENDED" }` from every route behind `verifyToken`;
+- gets the same `403` from `/users/authenticate/pi` and `/users/authenticate/google`, so no new token is issued.
+
+Suspending can optionally mark the user's available listings `unavailable` (`hideListings: true`).
+Unsuspending does not bring them back automatically.
+
+## Audit log
+
+Every admin action writes one row to the `admin_actions` collection (who, what, target, details).
+Read it with `GET /audit` or on the dashboard's System & audit page.
+
+## Endpoints
+
+| Method | Path | Body / query | What it does |
+|---|---|---|---|
+| GET | `/stats/overview` | | Headline counts: users (new, active, admins, suspended), listings (by status, expiring, stale), reviews, enquiries, landmarks, push/email reach |
+| GET | `/stats/timeseries` | `metric=users\|logins\|properties\|reviews\|contacts\|alerts`, `days=1..365` | Daily counts (UTC), zero-filled |
+| GET | `/stats/breakdowns` | | Listings by category, rent/sale, currency, country, top regions, status; users by sign-in provider, user type, device platform |
+| GET | `/stats/leaderboards` | `limit` | Top listers, most enquired listings, best rated |
+| GET | `/stats/notifications` | `days` | Alerts created/opened, push and email outcomes, open channel |
+| GET | `/system` | | Scheduler job health, NIPOST postcode coverage and 14-day usage |
+| GET | `/users` | `q, role, status, sort=last_login, page, limit` | Search by name, email, Pi username or id |
+| GET | `/users/:id` | | Profile, settings, sign-in identities, devices, listings, activity, admin history |
+| PATCH | `/users/:id/role` | `{ role: "admin" \| "user" }` | Promote / demote |
+| POST | `/users/:id/suspend` | `{ reason, hideListings? }` | Suspend (reason required) |
+| POST | `/users/:id/unsuspend` | | Lift a suspension |
+| POST | `/users/:id/notify` | `{ title, body, path? }` | System alert to one user (inbox + push/email by their settings) |
+| GET | `/properties` | `q, status, category, listed_for, country, user, stale=true, page, limit` | Listing search |
+| PATCH | `/properties/:id/status` | `{ status }` | Change a listing's status (e.g. hide it as `unavailable`) |
+| DELETE | `/properties/:id` | `{ reason? }` | Delete a listing with its images, reviews, replies and enquiry records |
+| POST | `/properties/expire-stale` | | Set `expired` on available listings past `expired_by` (max 1,000 per call) |
+| GET | `/reviews` | `q, maxRating, property, sender` | Review moderation queue |
+| DELETE | `/reviews/:id` | `{ reason? }` | Delete a review and replies; recomputes the listing rating |
+| GET | `/landmarks` | `q, category` | Crowd-sourced landmarks |
+| DELETE | `/landmarks/:id` | | Delete a landmark |
+| POST | `/notifications/broadcast` | `{ title, body, path? }` | Inbox row for every active user + push to live devices of push-enabled users (no email, ignores quiet hours) |
+| POST | `/jobs/:name/run` | | Run a scheduled job now (`send-held`, `daily-digest`) |
+| GET | `/audit` | `action, target_type, target_id, page, limit` | Admin audit log |
+
+List endpoints return `{ items, total, page, limit, pages }`. Errors return `{ message }`
+with `400` (bad input), `404` (not found) or `500`.

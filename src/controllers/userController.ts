@@ -25,6 +25,11 @@ export const authenticatePiUser = async (req: Request, res: Response) => {
 
     if (!user) throw new Error("Error finding or creating a user")
 
+    if (user.status === "suspended") {
+      logger.warn(`Suspended user ${user._id} tried to sign in.`);
+      return res.status(403).json({ message: "Account suspended", code: "ACCOUNT_SUSPENDED" });
+    }
+
     const token = jwtHelper.generateUserToken(user);
     const expiresDate = new Date(Date.now() + 1 * 24 * 60 * 60 * 1000); // 1 day
 
@@ -121,6 +126,11 @@ export const authenticateGoogleUser = async (req: Request, res: Response) => {
 
     if (!user) throw new Error("Error finding or creating a user")
 
+    if (user.status === "suspended") {
+      logger.warn(`Suspended user ${user._id} tried to sign in.`);
+      return res.status(403).json({ message: "Account suspended", code: "ACCOUNT_SUSPENDED" });
+    }
+
     const token = jwtHelper.generateUserToken(user);
     const expiresDate = new Date(Date.now() + 1 * 24 * 60 * 60 * 1000); // 1 day
 
@@ -136,4 +146,13 @@ export const authenticateGoogleUser = async (req: Request, res: Response) => {
     logger.error("Google auth error:", err);
     return res.status(401).json({ message: "Google token verification failed" });
   }
+};
+
+/**
+ * POST /users/logout — clears the httpOnly token cookie. No token check, so a
+ * suspended or expired session can still be signed out.
+ */
+export const logoutUser = (_req: Request, res: Response) => {
+  res.clearCookie("token", { httpOnly: true, secure: true, sameSite: "lax", priority: "high" });
+  return res.status(200).json({ message: "Signed out" });
 };
