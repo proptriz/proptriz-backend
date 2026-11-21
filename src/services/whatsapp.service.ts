@@ -4,11 +4,18 @@
 // WhatsApp is paid per message, so it is OFF unless WHATSAPP_ENABLED=true and
 // the credentials are set. It is not part of the first alerts release.
 //
-// Templates to create in Meta Business Manager → Message Templates
-// (category Utility; one translation each for en, fr and sw):
-//   new_listing_alert  → "New on Proptriz: {{1}} at {{2}}, {{3}}. View it: {{4}}"
-//   listing_enquiry    → "{{1}} is interested in your Proptriz listing {{2}}. View it: {{3}}"
-//   listing_expiring   → "Your Proptriz listing {{1}} expires in {{2}} day(s). Renew it: {{3}}"
+// Registered templates (WhatsApp Manager → Manage templates, category Utility).
+// Only body parameters are sent. English wording below; fr/sw are in
+// docs/alerts-setup.md.
+//   new_listing_alert (en, fr, sw): {{1}} title, {{2}} price text, {{3}} location ("-" when absent), {{4}} listing URL
+//     "Saved search alert: you asked Proptriz to notify you when a listing matches your saved search.
+//      A listing was just published: {{1}}, {{2}}, {{3}}. Details: {{4}}
+//      You can change or stop these alerts in your Proptriz notification settings."
+//   listing_expiring (en, fr, sw): {{1}} title, {{2}} days left, {{3}} edit-listing URL
+//     "Your Proptriz listing {{1}} expires in {{2}} day(s). Renew it here: {{3}} Thank you for using Proptriz."
+//   listing_enquiry (en only, PARKED: do not send): {{1}} enquirer name, {{2}} title, {{3}} listing URL
+//     "Hello, {{1}} is interested in your Proptriz listing {{2}}. Open the listing to see the details: {{3}}
+//      Thank you for using Proptriz."
 
 import axios from 'axios';
 import logger from '../config/loggingConfig';

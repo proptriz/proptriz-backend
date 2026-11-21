@@ -9,6 +9,8 @@
 | `EMAIL_FROM` | `Proptriz <info@proptriz.com>` (domain must be verified in Resend). |
 | `FIREBASE_PROJECT_ID` `FIREBASE_CLIENT_EMAIL` `FIREBASE_PRIVATE_KEY` | Service-account values for firebase-admin (see Firebase below). Keep the key's `\n` characters as typed in the JSON, or paste it with real line breaks. |
 | `ADMIN_API_USERNAME` `ADMIN_API_PASSWORD` | Basic-auth login for the admin send routes. |
+| `WHATSAPP_ENABLED` | `false`. WhatsApp is not part of v1 (it is paid per message). See WhatsApp below. |
+| `WHATSAPP_PHONE_NUMBER_ID` `WHATSAPP_BUSINESS_ACCOUNT_ID` `WHATSAPP_ACCESS_TOKEN` | Meta WhatsApp Cloud API sender, WABA and system-user token. |
 
 ## Firebase (push)
 
@@ -35,6 +37,35 @@ Web push notes: iPhone needs the site added to the Home Screen first; Pi Browser
 
 1. Add `proptriz.com` in Resend, then add the SPF, DKIM and DMARC records it shows at your DNS host.
 2. Wait for "Verified", then create an API key and use it as `SMTP_PASS`.
+
+## WhatsApp (off in v1)
+
+`WHATSAPP_ENABLED=false` locally, on Vercel staging and on production. The service only sends when it is `true`
+and the phone number ID and token are set.
+
+- WABA "Propertriz Hub": `WHATSAPP_BUSINESS_ACCOUNT_ID=4441254389474581`
+- Sender +234 903 215 3970: `WHATSAPP_PHONE_NUMBER_ID=1046195008574290`
+- `WHATSAPP_ACCESS_TOKEN`: system user `proptriz-whatsapp`, scope `whatsapp_business_messaging`. Never commit or share it.
+
+The service sends template body parameters only (Graph API v25.0, languages `en`, `fr`, `sw`). Registered templates
+(category Utility), as shown in WhatsApp Manager -> Manage templates:
+
+`new_listing_alert`: {{1}} title, {{2}} price text, {{3}} location (`-` when absent), {{4}} listing URL.
+
+- en: Saved search alert: you asked Proptriz to notify you when a listing matches your saved search. A listing was just published: {{1}}, {{2}}, {{3}}. Details: {{4}} You can change or stop these alerts in your Proptriz notification settings.
+- fr: Alerte de recherche enregistrée : vous avez demandé à Proptriz de vous prévenir lorsqu'une annonce correspond à votre recherche enregistrée. Une annonce vient d'être publiée : {{1}}, {{2}}, {{3}}. Détails : {{4}} Vous pouvez modifier ou arrêter ces alertes dans vos paramètres de notification Proptriz.
+- sw: Arifa ya utafutaji uliohifadhiwa: uliomba Proptriz ikujulishe tangazo linapolingana na utafutaji wako uliohifadhiwa. Tangazo limechapishwa hivi punde: {{1}}, {{2}}, {{3}}. Maelezo: {{4}} Unaweza kubadilisha au kusimamisha arifa hizi katika mipangilio ya arifa ya Proptriz.
+
+`listing_expiring`: {{1}} title, {{2}} days left, {{3}} edit-listing URL.
+
+- en: Your Proptriz listing {{1}} expires in {{2}} day(s). Renew it here: {{3}} Thank you for using Proptriz.
+- fr: Votre annonce Proptriz {{1}} expire dans {{2}} jour(s). Renouvelez-la ici : {{3}} Merci d'utiliser Proptriz.
+- sw: Tangazo lako la Proptriz {{1}} linaisha baada ya siku {{2}}. Lisasishe hapa: {{3}} Asante kwa kutumia Proptriz.
+
+`listing_enquiry` (parked: do not send on WhatsApp): {{1}} enquirer name, {{2}} title, {{3}} listing URL.
+
+- en only: Hello, {{1}} is interested in your Proptriz listing {{2}}. Open the listing to see the details: {{3}} Thank you for using Proptriz.
+- The French version was reclassified as Marketing by Meta; there is no Swahili version.
 
 ## Scheduler (Cloudflare Worker, free tier)
 
