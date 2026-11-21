@@ -25,6 +25,11 @@ export const authenticatePiUser = async (req: Request, res: Response) => {
 
     if (!user) throw new Error("Error finding or creating a user")
 
+    if (user.status === "suspended") {
+      logger.warn(`Suspended user ${user._id} tried to sign in.`);
+      return res.status(403).json({ message: "Account suspended", code: "ACCOUNT_SUSPENDED" });
+    }
+
     const token = jwtHelper.generateUserToken(user);
     const expiresDate = new Date(Date.now() + 1 * 24 * 60 * 60 * 1000); // 1 day
 
@@ -120,6 +125,11 @@ export const authenticateGoogleUser = async (req: Request, res: Response) => {
     );
 
     if (!user) throw new Error("Error finding or creating a user")
+
+    if (user.status === "suspended") {
+      logger.warn(`Suspended user ${user._id} tried to sign in.`);
+      return res.status(403).json({ message: "Account suspended", code: "ACCOUNT_SUSPENDED" });
+    }
 
     const token = jwtHelper.generateUserToken(user);
     const expiresDate = new Date(Date.now() + 1 * 24 * 60 * 60 * 1000); // 1 day
