@@ -71,7 +71,10 @@ userRoutes.post("/authenticate/pi", isPioneerFound, userController.authenticateP
  *       500:
  *         description: Internal server error
  */  
-userRoutes.get("/me", verifyToken, userController.autoLoginUser); 
+userRoutes.get("/me", verifyToken, userController.autoLoginUser);
+
+// Clears the session cookie. Open to everyone so suspended users can be signed out.
+userRoutes.post("/logout", userController.logoutUser);
 
 /**
  * @swagger

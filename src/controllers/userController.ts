@@ -147,3 +147,12 @@ export const authenticateGoogleUser = async (req: Request, res: Response) => {
     return res.status(401).json({ message: "Google token verification failed" });
   }
 };
+
+/**
+ * POST /users/logout — clears the httpOnly token cookie. No token check, so a
+ * suspended or expired session can still be signed out.
+ */
+export const logoutUser = (_req: Request, res: Response) => {
+  res.clearCookie("token", { httpOnly: true, secure: true, sameSite: "lax", priority: "high" });
+  return res.status(200).json({ message: "Signed out" });
+};
