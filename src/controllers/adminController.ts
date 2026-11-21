@@ -1,0 +1,88 @@
+import { Request, Response } from "express";
+import logger from "../config/loggingConfig";
+import * as stats from "../services/admin/adminStats.service";
+import * as admin from "../services/admin/admin.service";
+import { AdminError } from "../services/admin/admin.service";
+import { isKnownJob, runJob } from "../services/jobs.service";
+import { IUser } from "../types";
+
+type Handler = (req: Request, res: Response) => Promise<unknown>;
+
+/** Wraps a handler: AdminError -> its status code, anything else -> 500. */
+const handle = (label: string, fn: Handler) => async (req: Request, res: Response) => {
+  try {
+    const result = await fn(req, res);
+    if (!res.headersSent) res.json(result);
+  } catch (err: any) {
+    if (err instanceof AdminError) return res.status(err.statusCode).json({ message: err.message });
+    logger.error(`[Admin] ${label} failed:`, err);
+    return res.status(500).json({ message: `${label} failed` });
+  }
+};
+
+const me = (req: Request) => req.currentUser as IUser;
+const clampDays = (v: unknown, def = 30) => Math.min(365, Math.max(1, parseInt(String(v ?? def), 10) || def));
+
+// ─── Stats ────────────────────────────────────────────────────────────────────
+
+export const getOverview = handle("Overview", () => stats.getOverview());
+
+export const getTimeseries = handle("Time series", async (req) => {
+  const metric = String(req.query.metric ?? "users");
+  if (!stats.SERIES_METRICS.includes(metric)) {
+    throw new AdminError(`metric must be one of: ${stats.SERIES_METRICS.join(", ")}`);
+  }
+  return stats.getTimeseries(metric, clampDays(req.query.days));
+});
+
+export const getBreakdowns = handle("Breakdowns", () => stats.getBreakdowns());
+export const getLeaderboards = handle("Leaderboards", (req) =>
+  stats.getLeaderboards(Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? "10"), 10) || 10))));
+export const getNotificationStats = handle("Alert stats", (req) => stats.getNotificationStats(clampDays(req.query.days)));
+export const getSystemHealth = handle("System health", () => stats.getSystemHealth());
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
+export const listUsers = handle("List users", (req) => admin.listUsers(req.query));
+export const getUser = handle("Get user", (req) => admin.getUserDetail(req.params.id));
+export const setUserRole = handle("Change role", (req) => admin.setUserRole(me(req), req.params.id, req.body?.role));
+export const suspendUser = handle("Suspend user", (req) =>
+  admin.suspendUser(me(req), req.params.id, req.body?.reason, req.body?.hideListings));
+export const unsuspendUser = handle("Unsuspend user", (req) => admin.unsuspendUser(me(req), req.params.id));
+export const notifyUser = handle("Notify user", (req) => admin.notifyUser(me(req), req.params.id, req.body));
+
+// ─── Properties ───────────────────────────────────────────────────────────────
+
+export const listProperties = handle("List properties", (req) => admin.listProperties(req.query));
+export const setPropertyStatus = handle("Change listing status", (req) =>
+  admin.setPropertyStatus(me(req), req.params.id, req.body?.status));
+export const deleteProperty = handle("Delete property", (req) =>
+  admin.deleteProperty(me(req), req.params.id, req.body?.reason));
+export const expireStale = handle("Expire stale listings", (req) => admin.expireStaleProperties(me(req)));
+
+// ─── Reviews & landmarks ─────────────────────────────────────────────────────
+
+export const listReviews = handle("List reviews", (req) => admin.listReviews(req.query));
+export const deleteReview = handle("Delete review", (req) => admin.deleteReview(me(req), req.params.id, req.body?.reason));
+export const listLandmarks = handle("List landmarks", (req) => admin.listLandmarks(req.query));
+export const deleteLandmark = handle("Delete landmark", (req) => admin.deleteLandmark(me(req), req.params.id));
+
+// ─── Notifications, jobs, audit ──────────────────────────────────────────────
+
+export const broadcast = handle("Broadcast", (req) => admin.broadcast(me(req), req.body));
+
+export const runJobNow = handle("Run job", async (req, res) => {
+  const { name } = req.params;
+  if (!isKnownJob(name)) throw new AdminError("Unknown job", 404);
+  try {
+    const result = await runJob(name);
+    await admin.recordJobRun(me(req), name, "ok");
+    return result;
+  } catch (err) {
+    await admin.recordJobRun(me(req), name, "failed");
+    logger.error(`[Admin] Job ${name} failed:`, err);
+    res.status(500).json({ name, status: "failed" });
+  }
+});
+
+export const listAudit = handle("Audit log", (req) => admin.listAudit(req.query));

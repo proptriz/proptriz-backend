@@ -14,6 +14,7 @@ import landmarkRouter from "../routes/landmark.routes";
 import notificationRoutes, { trackedLinkRoutes } from "../routes/notification.routes";
 import internalRoutes from "../routes/internal.routes";
 import { postcodeRouter } from "../postcode";
+import adminRoutes from "../routes/admin.routes";
 
 dotenv.config();
 
@@ -57,6 +58,7 @@ app.use("/api/v1/landmarks", landmarkRouter);
 app.use("/api/v1/notifications", notificationRoutes);
 app.use("/api/v1/n", trackedLinkRoutes);
 app.use("/api/v1/postcode", postcodeRouter);
+app.use("/api/v1/admin", adminRoutes);
 app.use("/", homeRoutes);
 
 export default app
