@@ -3,7 +3,7 @@ import { buildGeoSearchCriteria } from "../helpers/buildFilter";
 import Property from "../models/property";
 import { IProperty, IUser } from "../types";
 import { PipelineStage, FilterQuery, UpdateQuery } from "mongoose";
-import { deleteFromCloudinary, uploadToCloudinary } from "./misc/image.service";
+import { deleteFromCloudinary, markImagesAttached, uploadToCloudinary } from "./misc/image.service";
 import { ListForEnum } from "../models/enums/ListForEnum";
 import UserSettings, { UserSettingsType } from "../models/userSettings";
 import { PropertyStatusEnum } from "../models/enums/PropertyStatusEnum";
@@ -38,6 +38,8 @@ class PropertyService {
     file: Express.Multer.File,
     replaceIndex?: number   // optional — if provided, replaces existing image
   ): Promise<string> {
+    let uploadedUrl: string | undefined;
+    let saved = false;
     try {
       // Fetch full Mongoose document (not lean)
       const property = await Property.findById(propertyId);
@@ -63,24 +65,22 @@ class PropertyService {
       const imageNumber =
         replaceIndex !== undefined ? replaceIndex + 1 : property.images.length + 1;
 
-      // Upload to Cloudinary
+      // Upload to Cloudinary. The suffix keeps every upload's id unique: with
+      // overwrite on, "slug-3" could otherwise replace an image still in use
+      // (after a delete renumbers) or the very image being replaced.
       const imageUrl = await uploadToCloudinary(
         file.buffer,
         `properties/${property.category}`,
-        `${property.slug}-${imageNumber}`
+        `${property.slug}-${imageNumber}-${Date.now().toString(36)}`
       );
 
       if (!imageUrl) throw new Error("Image upload failed");
+      uploadedUrl = imageUrl;
+      const oldImage = replaceIndex !== undefined ? property.images[replaceIndex] : undefined;
 
       // === HANDLE REPLACE ===
       if (replaceIndex !== undefined) {
-        // Delete old image from Cloudinary
-        const oldImage = property.images[replaceIndex];
-        if (oldImage) {
-          await deleteFromCloudinary([oldImage]);
-        }
-
-        // Replace the image
+        // Replace the image (the old one is deleted only after the save succeeds)
         property.images[replaceIndex] = imageUrl;
 
         // If replacing the banner (index 0)
@@ -99,9 +99,16 @@ class PropertyService {
       }
 
       await property.save();
+      saved = true;
+      await markImagesAttached([imageUrl]);
+      if (oldImage && oldImage !== imageUrl && !property.images.includes(oldImage)) {
+        await deleteFromCloudinary([oldImage], "replaced");
+      }
       return imageUrl;
 
     } catch (error: any) {
+      // Uploaded but not saved: remove it now (queued if Cloudinary is down).
+      if (uploadedUrl && !saved) await deleteFromCloudinary([uploadedUrl], "save_failed");
       logger.error("Error uploading property image:", error);
       throw new Error(`Failed to upload property image: ${error.message}`);
     }
@@ -120,8 +127,6 @@ class PropertyService {
       if (imageIndex === -1) {
         throw new Error("Image URL not found in property images");
       }
-      // Delete from Cloudinary
-      await deleteFromCloudinary([imageUrl]);
       // Remove from property images array
       property.images.splice(imageIndex, 1);
       // If deleted image was banner, update banner
@@ -129,6 +134,8 @@ class PropertyService {
         property.banner = property.images[0] || ""; // set to first image or empty
       }
       await property.save();
+      // Delete from Cloudinary only once the listing no longer points at it (queued on failure).
+      await deleteFromCloudinary([imageUrl], "owner_delete");
       return property;
     } catch (error: any) {
       logger.error("Error deleting property image:", { error });
@@ -815,14 +822,13 @@ class PropertyService {
         throw new Error(`Property with ID ${propertyId} not found or not owned by user`);
       }
 
-      // ✅ Step 2: Delete images from Cloudinary
-      await deleteFromCloudinary([
-        property.banner,
-        ...(property.images || []),
-      ]);
+      const images = [property.banner, ...(property.images || [])];
 
-      // ✅ Step 4: Delete property document
+      // ✅ Step 2: Delete property document
       await property.deleteOne();
+
+      // ✅ Step 3: Delete images from Cloudinary (after the document, so a failed delete never leaves broken images; queued on failure)
+      await deleteFromCloudinary(images, "owner_delete");
       logger.info("Deleted property and associated Cloudinary images:", propertyId);
     } catch (error: any) {
       logger.error("Error deleting property:", error);

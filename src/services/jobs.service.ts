@@ -13,6 +13,7 @@ import { JobRun } from '../models/jobRun';
 import { sendDailyDigests, sendHeldPushes } from './alertRouter.service';
 import { processPendingEvents } from './listingMatcher.service';
 import { sendExpiryWarnings } from './expiryWarnings.service';
+import { runImageCleanup } from './imageCleanup.service';
 
 interface JobDefinition {
   run: (now: Date) => Promise<Record<string, unknown>>;
@@ -41,6 +42,11 @@ export const JOBS: Record<string, JobDefinition> = {
     run: (now) => sendDailyDigests(now),
     everyMinutes: 60,
     description: 'Emails people whose digest hour it is in their time zone',
+  },
+  'image-cleanup': {
+    run: (now) => runImageCleanup(now),
+    everyMinutes: 30,
+    description: 'Deletes orphaned uploads and retries Cloudinary deletions that failed',
   },
 };
 
