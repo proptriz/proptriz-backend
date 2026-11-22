@@ -14,6 +14,7 @@ import { sendDailyDigests, sendHeldPushes } from './alertRouter.service';
 import { processPendingEvents } from './listingMatcher.service';
 import { sendExpiryWarnings } from './expiryWarnings.service';
 import { runImageCleanup } from './imageCleanup.service';
+import { expireStaleProperties, SYSTEM_ACTOR } from './admin/admin.service';
 
 interface JobDefinition {
   run: (now: Date) => Promise<Record<string, unknown>>;
@@ -42,6 +43,11 @@ export const JOBS: Record<string, JobDefinition> = {
     run: (now) => sendDailyDigests(now),
     everyMinutes: 60,
     description: 'Emails people whose digest hour it is in their time zone',
+  },
+  'expire-stale': {
+    run: (now) => expireStaleProperties(SYSTEM_ACTOR, 200, now),
+    everyMinutes: 60,
+    description: 'Marks listings past their expiry date as expired and tells the owners',
   },
   'image-cleanup': {
     run: (now) => runImageCleanup(now),

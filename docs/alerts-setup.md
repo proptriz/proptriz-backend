@@ -9,6 +9,7 @@
 | `EMAIL_FROM` | `Proptriz <info@proptriz.com>` (domain must be verified in Resend). |
 | `FIREBASE_PROJECT_ID` `FIREBASE_CLIENT_EMAIL` `FIREBASE_PRIVATE_KEY` | Service-account values for firebase-admin (see Firebase below). Keep the key's `\n` characters as typed in the JSON, or paste it with real line breaks. |
 | `ADMIN_API_USERNAME` `ADMIN_API_PASSWORD` | Basic-auth login for the admin send routes. |
+| `SUPPORT_EMAIL` | Optional. Appeal contact shown in the "account suspended" notice, e.g. `support@proptriz.com`. Left out of the message when unset. |
 
 ## Firebase (push)
 
@@ -52,6 +53,7 @@ One trigger, every 5 minutes, calls `POST /internal/jobs/tick`. The backend runs
 | 10 minutes | `send-held` | Sends pushes held back during quiet hours |
 | hour | `daily-digest` | Emails each person at their local digest hour |
 | hour | `expiry-warnings` | Warns agents about listings expiring in about 3 days and 1 day |
+| hour | `expire-stale` | Marks listings past their expiry date as expired (audited as `property.expire_stale` by "system") and tells each owner, with a link to renew or edit |
 | 30 minutes | `image-cleanup` | Deletes uploads that were never saved and retries Cloudinary deletions that failed (see docs/image-cleanup.md) |
 
 Backup: after an authenticated request, each server instance also runs a tick at most once every 5 minutes, after the response is sent (`JOBS_LAZY_TICK=off` turns this off). Admins can press **Run all due now** on the System page; it shows the last tick and warns when there has been none for 15 minutes.
@@ -77,3 +79,15 @@ API (all need sign-in; a person only sees their own searches):
 Agent alerts: an "enquiry" alert goes to the owner the first time a person taps Call, Email or Chat on their listing (one alert per person per listing). "Expiring" alerts go out about 3 days and 1 day before a listing expires.
 
 Not covered yet: price-drop and relist alerts (phase 3), and radius ("near me") searches; searches are by area, rent or sale, type, price and keywords.
+
+## Moderation notices
+
+Admin decisions reach the person as type `system` alerts (always on; the per-type switches do not apply):
+a listing hidden, made visible again or given another status by an admin, a listing deleted (with the reason), an
+account suspended (reason, plus `SUPPORT_EMAIL` to appeal) and an account reinstated. Deletions, suspensions and
+reinstatements are also emailed straight away, because the listing or the sign-in is gone.
+
+Suspending with "hide listings" flags exactly the listings it hides (`hidden_by_suspension`, ids also on the audit
+row). Unsuspending brings back only those; one whose expiry date passed meanwhile comes back as `expired`. A listing an
+admin changes during the suspension keeps the admin's status. Suspensions made before this change have no flags, so
+their hidden listings are not brought back automatically.

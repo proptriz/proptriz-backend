@@ -19,6 +19,10 @@ import { computeRatings } from "../../helpers/computeReview";
 import { deleteFromCloudinary } from "../misc/image.service";
 import { routeAlert } from "../alertRouter.service";
 import { appUrl } from "../notificationCopy";
+import { toListingSummary } from "../listingSummary";
+import {
+  notifyAccountReinstated, notifyAccountSuspended, notifyListingDeleted, notifyListingExpired, notifyListingStatusChanged,
+} from "../moderationNotices.service";
 import { sendToTokens } from "../pushNotification.service";
 import { IUser } from "../../types";
 import logger from "../../config/loggingConfig";
@@ -30,6 +34,10 @@ export class AdminError extends Error {
 }
 
 export interface Page { page: number; limit: number }
+
+/** Who did it, for the audit log. Scheduled jobs act as SYSTEM_ACTOR (no admin id, name "system"). */
+export type Actor = Pick<IUser, "display_name"> & { _id?: IUser["_id"] };
+export const SYSTEM_ACTOR: Actor = { display_name: "system" };
 
 export function parsePage(query: Record<string, unknown>, maxLimit = 100): Page {
   const page = Math.max(1, parseInt(String(query.page ?? "1"), 10) || 1);
@@ -55,7 +63,7 @@ const paged = <T>(items: T[], total: number, { page, limit }: Page) => ({
 });
 
 async function audit(
-  admin: IUser,
+  admin: Actor,
   action: AdminActionType,
   target_type: AdminTargetType,
   target_id?: string,
@@ -184,34 +192,69 @@ export async function suspendUser(admin: IUser, id: string, reason: unknown, hid
   if (!target) throw new AdminError("User not found", 404);
   if (target.role === "admin") throw new AdminError("Remove the admin role before suspending this user");
 
+  const suspendedAt = new Date();
   const user = await User.findByIdAndUpdate(
     _id,
-    { $set: { status: "suspended", suspended_reason: text, suspended_at: new Date() } },
+    { $set: { status: "suspended", suspended_reason: text, suspended_at: suspendedAt } },
     { new: true },
   ).lean();
 
   let listingsHidden = 0;
+  let hiddenIds: string[] = [];
   if (hideListings === true) {
-    const res = await Property.updateMany(
-      { user: _id, status: PropertyStatusEnum.available },
-      { $set: { status: PropertyStatusEnum.unavailable } },
-    );
-    listingsHidden = res.modifiedCount;
+    // Flag exactly the listings this suspension hides, so unsuspending restores only those.
+    const ids = await Property.find({ user: _id, status: PropertyStatusEnum.available }).distinct("_id");
+    if (ids.length) {
+      const res = await Property.updateMany(
+        { _id: { $in: ids }, status: PropertyStatusEnum.available },
+        { $set: { status: PropertyStatusEnum.unavailable, hidden_by_suspension: true } },
+      );
+      listingsHidden = res.modifiedCount;
+      hiddenIds = ids.map(String);
+    }
   }
 
-  await audit(admin, "user.suspend", "user", id, { reason: text, listingsHidden });
+  await audit(admin, "user.suspend", "user", id, {
+    reason: text,
+    listingsHidden,
+    // Up to 200 ids for the record; the hidden_by_suspension flag is what unsuspend uses.
+    hiddenListingIds: hiddenIds.slice(0, 200),
+  });
+  await notifyAccountSuspended(id, text, suspendedAt);
   return { user, listingsHidden };
 }
 
-export async function unsuspendUser(admin: IUser, id: string) {
+export async function unsuspendUser(admin: IUser, id: string, now: Date = new Date()) {
   const _id = toObjectId(id, "user id");
+  const before = await User.findById(_id).select("status suspended_at").lean();
+  if (!before) throw new AdminError("User not found", 404);
   const user = await User.findByIdAndUpdate(
     _id,
     { $set: { status: "active", suspended_reason: null, suspended_at: null } },
     { new: true },
   ).lean();
   if (!user) throw new AdminError("User not found", 404);
-  await audit(admin, "user.unsuspend", "user", id);
+
+  // Bring back only what the suspension hid. A listing whose date passed meanwhile comes back as expired.
+  const hidden = { user: _id, hidden_by_suspension: true, status: PropertyStatusEnum.unavailable };
+  const [live, lapsed] = await Promise.all([
+    Property.updateMany(
+      { ...hidden, expired_by: { $gt: now } },
+      { $set: { status: PropertyStatusEnum.available }, $unset: { hidden_by_suspension: 1 } },
+    ),
+    Property.updateMany(
+      { ...hidden, expired_by: { $lte: now } },
+      { $set: { status: PropertyStatusEnum.expired }, $unset: { hidden_by_suspension: 1 } },
+    ),
+  ]);
+  // Flags left on listings an admin changed meanwhile are cleared, so a later suspension starts clean.
+  await Property.updateMany({ user: _id, hidden_by_suspension: true }, { $unset: { hidden_by_suspension: 1 } });
+
+  const listingsRestored = live.modifiedCount;
+  await audit(admin, "user.unsuspend", "user", id, { listingsRestored, listingsExpired: lapsed.modifiedCount });
+  if (before.status === "suspended") {
+    await notifyAccountReinstated(id, before.suspended_at ? new Date(before.suspended_at) : null, listingsRestored, now);
+  }
   return user;
 }
 
@@ -256,12 +299,16 @@ export async function setPropertyStatus(admin: IUser, id: string, status: unknow
     throw new AdminError(`status must be one of: ${statuses.join(", ")}`);
   }
   const _id = toObjectId(id, "property id");
-  const before = await Property.findById(_id).select("status").lean();
+  const before = await Property.findById(_id).select("status title user").lean();
   if (!before) throw new AdminError("Property not found", 404);
 
-  const property = await Property.findByIdAndUpdate(_id, { $set: { status } }, { new: true })
+  // An admin decision replaces whatever a suspension did to this listing.
+  const property = await Property.findByIdAndUpdate(_id, { $set: { status }, $unset: { hidden_by_suspension: 1 } }, { new: true })
     .select(PROPERTY_LIST_FIELDS).lean();
   await audit(admin, "property.status", "property", id, { from: before.status, to: status });
+  if (before.user) {
+    await notifyListingStatusChanged(String(before.user), { id, title: before.title }, String(before.status), status);
+  }
   return property;
 }
 
@@ -294,17 +341,38 @@ export async function deleteProperty(admin: IUser, id: string, reason: unknown) 
     removed: { reviews: reviews.deletedCount, replies: replies.deletedCount, contacts: contacts.deletedCount, images: images.length },
   };
   await audit(admin, "property.delete", "property", id, details);
+  if (property.user) {
+    await notifyListingDeleted(String(property.user), { id, title: property.title }, details.reason);
+  }
   return details;
 }
 
-/** Marks listings past their expiry date as expired. Bounded so one call stays fast. */
-export async function expireStaleProperties(admin: IUser, limit = 1000) {
-  const ids = await Property.find({ status: PropertyStatusEnum.available, expired_by: { $lt: new Date() } })
-    .limit(limit).distinct("_id");
-  if (!ids.length) return { expired: 0 };
-  const res = await Property.updateMany({ _id: { $in: ids } }, { $set: { status: PropertyStatusEnum.expired } });
-  await audit(admin, "property.expire_stale", "property", undefined, { expired: res.modifiedCount });
-  return { expired: res.modifiedCount };
+const EXPIRY_ALERT_FIELDS = "title price currency listed_for period banner images address place user username expired_by";
+
+/**
+ * Marks listings past their expiry date as expired and tells each owner, with
+ * a link to renew or edit. Bounded so one call stays fast; the next run continues.
+ * The hourly expire-stale job calls it as SYSTEM_ACTOR; admins from the dashboard.
+ */
+export async function expireStaleProperties(actor: Actor, limit = 1000, now: Date = new Date()) {
+  const stale = await Property.find({ status: PropertyStatusEnum.available, expired_by: { $lt: now } })
+    .sort({ expired_by: 1 }).limit(limit).select(EXPIRY_ALERT_FIELDS).lean();
+  if (!stale.length) return { expired: 0, notified: 0 };
+  const res = await Property.updateMany(
+    { _id: { $in: stale.map((p) => p._id) }, status: PropertyStatusEnum.available },
+    { $set: { status: PropertyStatusEnum.expired } },
+  );
+
+  let notified = 0;
+  for (const p of stale) {
+    if (!p.user) continue;
+    const expiresOn = new Date(p.expired_by).toISOString().slice(0, 10);
+    const outcome = await notifyListingExpired(String(p.user), toListingSummary(p as any), expiresOn, now);
+    if (outcome?.status === "created") notified++;
+  }
+
+  await audit(actor, "property.expire_stale", "property", undefined, { expired: res.modifiedCount, notified });
+  return { expired: res.modifiedCount, notified };
 }
 
 // ─── Reviews ──────────────────────────────────────────────────────────────────
