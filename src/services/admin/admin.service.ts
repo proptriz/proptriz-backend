@@ -486,6 +486,6 @@ export async function listAudit(query: Record<string, unknown>) {
   return paged(items, total, pg);
 }
 
-export async function recordJobRun(admin: IUser, name: string, status: string) {
-  await audit(admin, "job.run", "job", name, { status });
+export async function recordJobRun(admin: IUser, name: string, status: string, extra?: Record<string, unknown>) {
+  await audit(admin, "job.run", "job", name, { status, ...extra });
 }

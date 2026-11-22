@@ -14,7 +14,7 @@ import { DeviceToken, LIVE_DEVICE_DAYS } from "../../models/deviceToken";
 import { NotificationSettings } from "../../models/notificationSettings";
 import { PostcodeUsage } from "../../postcode/models";
 import { PropertyStatusEnum } from "../../models/enums/PropertyStatusEnum";
-import { getJobStatus } from "../jobs.service";
+import { getJobStatus, getLastTickAt, TICK_STALE_MS } from "../jobs.service";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number, now: Date) => new Date(now.getTime() - days * DAY_MS);
@@ -257,8 +257,9 @@ export async function getNotificationStats(days: number, now: Date = new Date())
 
 export async function getSystemHealth(now: Date = new Date()) {
   const since = daysAgo(14, now).toISOString().slice(0, 10);
-  const [jobs, postcodeUsage, ngTotal, ngWithCode, ngVerified] = await Promise.all([
+  const [jobs, lastTickAt, postcodeUsage, ngTotal, ngWithCode, ngVerified] = await Promise.all([
     getJobStatus(now),
+    getLastTickAt(),
     PostcodeUsage.find({ day: { $gte: since } }).sort({ day: 1 }).lean(),
     Property.countDocuments({ country: "NG" }),
     Property.countDocuments({ country: "NG", "postcode.public_code": { $exists: true, $ne: null } }),
@@ -267,6 +268,9 @@ export async function getSystemHealth(now: Date = new Date()) {
 
   return {
     jobs: { healthy: jobs.every((j) => !j.overdue && j.lastStatus !== "failed"), items: jobs },
+    // The scheduler's heartbeat. Stale (no tick for 15 minutes) means Cloudflare and the lazy sweep both stopped.
+    lastTickAt,
+    tickStale: !lastTickAt || now.getTime() - lastTickAt.getTime() > TICK_STALE_MS,
     postcode: {
       nigeriaListings: ngTotal,
       withPostcode: ngWithCode,

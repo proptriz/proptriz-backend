@@ -3,7 +3,7 @@ import logger from "../config/loggingConfig";
 import * as stats from "../services/admin/adminStats.service";
 import * as admin from "../services/admin/admin.service";
 import { AdminError } from "../services/admin/admin.service";
-import { isKnownJob, runJob } from "../services/jobs.service";
+import { isKnownJob, JobLockedError, runDueJobs, runJob } from "../services/jobs.service";
 import { IUser } from "../types";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -79,10 +79,23 @@ export const runJobNow = handle("Run job", async (req, res) => {
     await admin.recordJobRun(me(req), name, "ok");
     return result;
   } catch (err) {
+    if (err instanceof JobLockedError) {
+      await admin.recordJobRun(me(req), name, "locked");
+      throw new AdminError(`${name} is already running`, 409);
+    }
     await admin.recordJobRun(me(req), name, "failed");
     logger.error(`[Admin] Job ${name} failed:`, err);
     res.status(500).json({ name, status: "failed" });
   }
+});
+
+/** "Run all due now": same as the scheduler's tick, audited as job.run (target "tick"). */
+export const runAllDueNow = handle("Run due jobs", async (req) => {
+  const summary = await runDueJobs();
+  await admin.recordJobRun(me(req), "tick", summary.jobs.some((j) => j.status === "failed") ? "failed" : "ok", {
+    jobs: summary.jobs.map((j) => ({ name: j.name, status: j.status })),
+  });
+  return summary;
 });
 
 export const listAudit = handle("Audit log", (req) => admin.listAudit(req.query));

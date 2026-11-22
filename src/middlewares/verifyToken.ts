@@ -3,6 +3,7 @@ import { decodeUserToken } from "../helpers/jwt";
 import { IUser } from "../types";
 import logger from "../config/loggingConfig";
 import { safeEqual } from "../utils/safeEqual";
+import { maybeLazyTick } from "./lazyTick";
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -48,6 +49,8 @@ export const verifyToken = async (
     // Attach currentUser to the request object
     req.currentUser = currentUser;
     req.token = token;
+    // Backup scheduler: at most one tick per instance every 5 minutes, after the response.
+    maybeLazyTick(res);
     next();
   } catch (error) {
     logger.error('Failed to verify token:', error);
