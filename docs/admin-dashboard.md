@@ -23,8 +23,13 @@ admin role, to demote the last admin, or to suspend an admin.
 - gets `403 { code: "ACCOUNT_SUSPENDED" }` from every route behind `verifyToken`;
 - gets the same `403` from `/users/authenticate/pi` and `/users/authenticate/google`, so no new token is issued.
 
-Suspending can optionally mark the user's available listings `unavailable` (`hideListings: true`).
-Unsuspending does not bring them back automatically.
+Suspending can optionally mark the user's available listings `unavailable` (`hideListings: true`). Those listings are
+flagged `hidden_by_suspension` (their ids are also on the audit row), and unsuspending brings back exactly those
+(as `expired` if their date passed meanwhile). The person is told about the suspension (with the reason and
+`SUPPORT_EMAIL` to appeal) and about the reinstatement, by email and in their inbox. Listing status changes and
+deletions by an admin are also sent to the owner (see docs/alerts-setup.md, Moderation notices).
+
+Actions the system takes by itself (the hourly `expire-stale` job) are audited with `admin_name: "system"` and no `admin`.
 
 ## Audit log
 
@@ -40,7 +45,7 @@ Read it with `GET /audit` or on the dashboard's System & audit page.
 | GET | `/stats/breakdowns` | | Listings by category, rent/sale, currency, country, top regions, status; users by sign-in provider, user type, device platform |
 | GET | `/stats/leaderboards` | `limit` | Top listers, most enquired listings, best rated |
 | GET | `/stats/notifications` | `days` | Alerts created/opened, push and email outcomes, open channel |
-| GET | `/system` | | Scheduler job health, NIPOST postcode coverage and 14-day usage |
+| GET | `/system` | | Scheduler job health (`lastTickAt`, `tickStale` after 15 minutes without a tick), NIPOST postcode coverage and 14-day usage |
 | GET | `/users` | `q, role, status, sort=last_login, page, limit` | Search by name, email, Pi username or id |
 | GET | `/users/:id` | | Profile, settings, sign-in identities, devices, listings, activity, admin history |
 | PATCH | `/users/:id/role` | `{ role: "admin" \| "user" }` | Promote / demote |
@@ -50,13 +55,14 @@ Read it with `GET /audit` or on the dashboard's System & audit page.
 | GET | `/properties` | `q, status, category, listed_for, country, user, stale=true, page, limit` | Listing search |
 | PATCH | `/properties/:id/status` | `{ status }` | Change a listing's status (e.g. hide it as `unavailable`) |
 | DELETE | `/properties/:id` | `{ reason? }` | Delete a listing with its images, reviews, replies and enquiry records |
-| POST | `/properties/expire-stale` | | Set `expired` on available listings past `expired_by` (max 1,000 per call) |
+| POST | `/properties/expire-stale` | | Set `expired` on available listings past `expired_by` (max 1,000 per call) and tell each owner; also runs hourly |
 | GET | `/reviews` | `q, maxRating, property, sender` | Review moderation queue |
 | DELETE | `/reviews/:id` | `{ reason? }` | Delete a review and replies; recomputes the listing rating |
 | GET | `/landmarks` | `q, category` | Crowd-sourced landmarks |
 | DELETE | `/landmarks/:id` | | Delete a landmark |
 | POST | `/notifications/broadcast` | `{ title, body, path? }` | Inbox row for every active user + push to live devices of push-enabled users (no email, ignores quiet hours) |
-| POST | `/jobs/:name/run` | | Run a scheduled job now (`send-held`, `daily-digest`) |
+| POST | `/jobs/tick` | | Run every job that is due now, like the scheduler (audited as `job.run`, target `tick`) |
+| POST | `/jobs/:name/run` | | Run one scheduled job now, due or not (409 while it is running) |
 | GET | `/audit` | `action, target_type, target_id, page, limit` | Admin audit log |
 
 List endpoints return `{ items, total, page, limit, pages }`. Errors return `{ message }`
