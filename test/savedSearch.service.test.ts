@@ -8,7 +8,7 @@ import { Types } from 'mongoose';
 import { SavedSearch } from '../src/models/savedSearch';
 import Property from '../src/models/property';
 import {
-  createSavedSearch, defaultSearchName, deleteSavedSearch, listingFilterFor, MAX_SAVED_SEARCHES, parseCriteria,
+  createSavedSearch, defaultSearchName, deleteSavedSearch, listingFilterFor, parseCriteria,
   previewMatchCount, SavedSearchLimitError, SavedSearchNotFoundError, SavedSearchValidationError, updateSavedSearch,
 } from '../src/services/savedSearch.service';
 
@@ -83,9 +83,29 @@ describe('createSavedSearch', () => {
     expect(dto).toMatchObject({ frequency: 'instant', name: 'house' });
   });
 
-  it('refuses an 11th search', async () => {
-    mocked.countDocuments.mockResolvedValue(MAX_SAVED_SEARCHES);
-    await expect(createSavedSearch(USER, {})).rejects.toBeInstanceOf(SavedSearchLimitError);
+  it('refuses a 4th search on the free limit of 3, and says what the limit is', async () => {
+    mocked.countDocuments.mockResolvedValue(3);
+    const err = await createSavedSearch(USER, {}).catch((e) => e);
+    expect(err).toBeInstanceOf(SavedSearchLimitError);
+    expect(err).toMatchObject({ status: 409, limit: 3 });
+    expect(err.message).toMatch(/up to 3 searches/);
+    expect(mocked.create).not.toHaveBeenCalled();
+  });
+
+  it('allows the 3rd search', async () => {
+    mocked.countDocuments.mockResolvedValue(2);
+    await expect(createSavedSearch(USER, { category: 'house' })).resolves.toMatchObject({ name: 'house' });
+  });
+
+  it("uses the limit it is given (the caller passes the person's own entitlement)", async () => {
+    mocked.countDocuments.mockResolvedValue(3);
+    await expect(createSavedSearch(USER, { category: 'house' }, 5)).resolves.toBeDefined();
+  });
+
+  it('grandfathers people above the limit: 7 old searches stay, an 8th is refused, nothing is deleted', async () => {
+    mocked.countDocuments.mockResolvedValue(7);
+    await expect(createSavedSearch(USER, { category: 'land' }, 3)).rejects.toBeInstanceOf(SavedSearchLimitError);
+    expect(mocked.deleteOne).not.toHaveBeenCalled();
     expect(mocked.create).not.toHaveBeenCalled();
   });
 
@@ -101,6 +121,18 @@ describe('createSavedSearch', () => {
 });
 
 describe('updateSavedSearch', () => {
+  it('still lets a grandfathered person (above the limit) pause and edit', async () => {
+    mocked.countDocuments.mockResolvedValue(7);
+    const doc: any = {
+      _id: new Types.ObjectId(), name: 'Old', frequency: 'instant', active: true, keywords: [], createdAt: new Date(),
+      set: jest.fn((k: string, v: unknown) => { doc[k] = v; }), save: jest.fn().mockResolvedValue(undefined),
+    };
+    mocked.findOne.mockResolvedValue(doc);
+    await expect(updateSavedSearch(USER, String(doc._id), { active: false, category: 'house' })).resolves.toMatchObject({ active: false });
+    expect(doc.save).toHaveBeenCalled();
+    expect(mocked.countDocuments).not.toHaveBeenCalled();
+  });
+
   const existing = () => {
     const doc: any = {
       _id: new Types.ObjectId(), name: 'Old', frequency: 'instant', active: true, keywords: [], createdAt: new Date(),

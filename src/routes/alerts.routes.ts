@@ -7,7 +7,7 @@ import * as controller from '../controllers/savedSearchController';
 
 const alertsRoutes = Router();
 
-// GET /alerts/searches — my saved searches, newest first
+// GET /alerts/searches — my saved searches, newest first, plus my own limit (`limit`)
 alertsRoutes.get('/searches', verifyToken, controller.listSearches);
 
 // GET /alerts/searches/preview — how many live listings match, before saving
@@ -25,5 +25,9 @@ alertsRoutes.patch('/searches/:id', verifyToken, controller.updateSearch);
 
 // DELETE /alerts/searches/:id
 alertsRoutes.delete('/searches/:id', verifyToken, controller.deleteSearch);
+
+// POST /alerts/interest — "Want more? Tell us". Body: { feature: "more_saved_searches" }.
+// One row per person and feature; repeating it is harmless (200 instead of 201).
+alertsRoutes.post('/interest', verifyToken, controller.registerFeatureInterest);
 
 export default alertsRoutes;
