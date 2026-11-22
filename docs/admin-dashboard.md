@@ -40,7 +40,7 @@ Read it with `GET /audit` or on the dashboard's System & audit page.
 | GET | `/stats/breakdowns` | | Listings by category, rent/sale, currency, country, top regions, status; users by sign-in provider, user type, device platform |
 | GET | `/stats/leaderboards` | `limit` | Top listers, most enquired listings, best rated |
 | GET | `/stats/notifications` | `days` | Alerts created/opened, push and email outcomes, open channel |
-| GET | `/system` | | Scheduler job health, NIPOST postcode coverage and 14-day usage |
+| GET | `/system` | | Scheduler job health (`lastTickAt`, `tickStale` after 15 minutes without a tick), NIPOST postcode coverage and 14-day usage |
 | GET | `/users` | `q, role, status, sort=last_login, page, limit` | Search by name, email, Pi username or id |
 | GET | `/users/:id` | | Profile, settings, sign-in identities, devices, listings, activity, admin history |
 | PATCH | `/users/:id/role` | `{ role: "admin" \| "user" }` | Promote / demote |
@@ -56,7 +56,8 @@ Read it with `GET /audit` or on the dashboard's System & audit page.
 | GET | `/landmarks` | `q, category` | Crowd-sourced landmarks |
 | DELETE | `/landmarks/:id` | | Delete a landmark |
 | POST | `/notifications/broadcast` | `{ title, body, path? }` | Inbox row for every active user + push to live devices of push-enabled users (no email, ignores quiet hours) |
-| POST | `/jobs/:name/run` | | Run a scheduled job now (`send-held`, `daily-digest`) |
+| POST | `/jobs/tick` | | Run every job that is due now, like the scheduler (audited as `job.run`, target `tick`) |
+| POST | `/jobs/:name/run` | | Run one scheduled job now, due or not (409 while it is running) |
 | GET | `/audit` | `action, target_type, target_id, page, limit` | Admin audit log |
 
 List endpoints return `{ items, total, page, limit, pages }`. Errors return `{ message }`
