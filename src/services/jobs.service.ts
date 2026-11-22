@@ -6,6 +6,8 @@
 import logger from '../config/loggingConfig';
 import { JobRun } from '../models/jobRun';
 import { sendDailyDigests, sendHeldPushes } from './alertRouter.service';
+import { processPendingEvents } from './listingMatcher.service';
+import { sendExpiryWarnings } from './expiryWarnings.service';
 
 interface JobDefinition {
   run: (now: Date) => Promise<Record<string, unknown>>;
@@ -19,6 +21,16 @@ export const JOBS: Record<string, JobDefinition> = {
     run: (now) => sendHeldPushes(now),
     everyMinutes: 10,
     description: 'Sends pushes that were held for quiet hours',
+  },
+  'process-alert-events': {
+    run: (now) => processPendingEvents(now),
+    everyMinutes: 5,
+    description: 'Finishes new-listing matching that was cut short or never started',
+  },
+  'expiry-warnings': {
+    run: (now) => sendExpiryWarnings(now),
+    everyMinutes: 60,
+    description: 'Warns agents about listings expiring in about 3 days and 1 day',
   },
   'daily-digest': {
     run: (now) => sendDailyDigests(now),

@@ -4,6 +4,10 @@ import logger from "../config/loggingConfig";
 import { IUser } from "../types";
 import runExtractProperty from "../utils/extractProperty";
 import { ladderFilters, placeLadderFilters } from "../postcode";
+import { afterResponse } from "../utils/afterResponse";
+import { recordListingPublished, processListingEvent } from "../services/listingMatcher.service";
+import { notifyListingEnquiry } from "../services/notification.service";
+import { toListingSummary } from "../services/listingSummary";
 import type { MatchTier, TierFilter } from "../postcode";
 // import {populateUsertype} from "../../scripts/propMigrations"
 
@@ -58,6 +62,11 @@ const PropertyController = {
       const property = await PropertyService.createProperty(authUser, propertyData);
 
       logger.info("Property created successfully:", property._id);
+
+      // Alerts: write the event now (cheap, and the scheduler's safety net), match saved searches
+      // after the response is sent.
+      const eventId = await recordListingPublished(String(property._id));
+      if (eventId) afterResponse(res, "new-listing alerts", () => processListingEvent(eventId));
 
       return res.status(201).json({
         success: true,
@@ -427,12 +436,23 @@ const PropertyController = {
       if (!["call", "email", "chat"].includes(channel)) {
         return res.status(400).json({ success: false, message: "channel must be call, email or chat" });
       }
-      const result = await PropertyService.recordContact(
+      const { postcode, owner, firstContact, listing } = await PropertyService.recordContact(
         req.params.pid,
         authUser,
         channel as "call" | "email" | "chat"
       );
-      return res.status(200).json({ success: true, ...result });
+
+      // Tell the agent once per enquirer, after the response. Only the postcode and owner flag go to the client.
+      if (firstContact && listing) {
+        afterResponse(res, "enquiry alert", () =>
+          notifyListingEnquiry(String(listing.user), listing.username, {
+            listing: toListingSummary(listing as any),
+            enquirerId: String(authUser._id),
+            enquirerName: authUser.display_name,
+          })
+        );
+      }
+      return res.status(200).json({ success: true, postcode, owner });
     } catch (error: any) {
       logger.error("Error recording property contact:", error.message);
       return res.status(400).json({ success: false, message: error.message });

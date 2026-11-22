@@ -93,6 +93,18 @@ describe('decideDigestStatus', () => {
   });
 });
 
+describe('routeAlert: push "never" (a search set to the daily digest)', () => {
+  it('writes the inbox item and goes straight to the digest, without touching devices', async () => {
+    mocked.loadSettings.mockResolvedValue(settings({ pushEnabled: true, emailEnabled: true, email: 'a@b.co' }));
+    const outcome = await routeAlert(request({ push: 'never' }), NOON);
+    expect(outcome).toEqual({ status: 'created', notificationId: NOTIFICATION_ID, push: 'skipped', email: 'pending' });
+    expect(getTokensForUser).not.toHaveBeenCalled();
+    expect(sendToTokens).not.toHaveBeenCalled();
+    expect(mocked.setPushResult).toHaveBeenCalledWith(NOTIFICATION_ID, 'skipped');
+    expect(mocked.setEmailResult).toHaveBeenCalledWith([NOTIFICATION_ID], 'pending');
+  });
+});
+
 describe('routeAlert', () => {
   it('always writes the inbox item, even with every channel off', async () => {
     const outcome = await routeAlert(request(), NOON);
