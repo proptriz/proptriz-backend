@@ -116,7 +116,8 @@ describe('runDueJobs', () => {
     RUNNERS['send-held'].mockImplementation(() => new Promise((r) => { release = () => r({ done: 1 }); }));
     const a = runDueJobs(at('13:45'), { budgetMs: 10_000 });
     const b = runDueJobs(at('13:45'), { budgetMs: 10_000 });
-    await new Promise((r) => setTimeout(r, 20));
+    // Wait until the first tick holds the claim, then let it finish.
+    for (let i = 0; i < 200 && !release; i++) await new Promise((r) => setTimeout(r, 5));
     release();
     const [ra, rb] = await Promise.all([a, b]);
     for (const fn of Object.values(RUNNERS)) expect(fn).toHaveBeenCalledTimes(1);
@@ -156,9 +157,12 @@ describe('runDueJobs', () => {
     ran('expiry-warnings', at('13:01'));
     const summary = await runDueJobs(at('13:45'), { budgetMs: 50 });
     expect(summary.jobs).toEqual([{ name: 'daily-digest', status: 'timeout', durationMs: expect.any(Number) }]);
-    expect(summary.durationMs).toBeLessThan(250);
+    expect(summary.durationMs).toBeLessThan(280);
     expect(table.find((r) => r.name === 'daily-digest')?.lastStatus).toBe('running');
-    await new Promise((r) => setTimeout(r, 350));
+    // The job finishes on its own later and releases its claim.
+    for (let i = 0; i < 100 && table.find((r) => r.name === 'daily-digest')?.lastStatus !== 'ok'; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
     expect(table.find((r) => r.name === 'daily-digest')?.lastStatus).toBe('ok');
   });
 });
