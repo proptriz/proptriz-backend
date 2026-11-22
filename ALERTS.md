@@ -43,6 +43,14 @@ Frontend
 - The notification settings screen (`NotificationSettings.tsx`) is still English-only; translate it with settings v2 in phase 1.
 - Push has not been tested against a real Firebase project or a real browser yet.
 
+## Phase 2: Saved searches and new-listing alerts (written on `ft-alerts-phase-2`, 22 Nov 2026)
+Backend (176 tests pass, tsc clean)
+- `saved_searches` (max 10 per person, no duplicates, instant or daily) and `alert_events` (30-day expiry). Location is one indexed key (`pc:LA-11`, `pl:NG|lagos|eti-osa`); a listing computes every key that covers it, so matching is one `$in` lookup (`locationKeys.ts`).
+- Publishing writes the event, replies, then matches (`listingMatcher.service.ts`): one alert per person per listing, owner and suspended accounts skipped, keywords (all must appear) checked in memory, resumable with a cursor, 5 attempts then marked failed. A daily search never pushes. The scheduler job `process-alert-events` resumes anything cut short.
+- Agent alerts: enquiry on a person's first contact tap (one per person per listing); expiry warnings about 3 days and 1 day before (`expiry-warnings`, hourly).
+- API under `/api/v1/alerts/searches` (list, create, patch, delete, preview count).
+- Not load-tested against a real database; the matching rules are tested with the same evaluator Mongoose uses.
+
 ## Design in one paragraph
 One pipeline: listing published/edited -> write a small event row -> match the listing against saved searches (reverse query on indexed location keys + category + rent/sale + price; keywords checked in memory; unique record per user/listing/type) -> route per person (always in-app inbox; push if a live device; email digest as fallback; quiet hours; cap of 10 instant alerts a day) -> send and log with tracked links. A scheduler calls `/internal/jobs/:name` for retries, held pushes, digests, weekly agent reports and expiry warnings. Vercel Hobby cron runs only once a day, so use an external trigger (Cloudflare Worker cron or GitHub Actions).
 

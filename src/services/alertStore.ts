@@ -212,3 +212,10 @@ export async function loadSettingsForUsers(userIds: string[]): Promise<Map<strin
   const docs = await NotificationSettings.find({ userId: { $in: userIds.map(id) } });
   return new Map(docs.map((doc) => [String(doc.userId), toSettingsDTO(doc)]));
 }
+
+/** Which of these dedupe keys already have an alert (any person). Lets a job skip work it did before. */
+export async function existingDedupeKeys(keys: string[]): Promise<Set<string>> {
+  if (!keys.length) return new Set();
+  const found = await Notification.distinct('dedupeKey', { dedupeKey: { $in: keys } });
+  return new Set(found.map(String));
+}
