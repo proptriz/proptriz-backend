@@ -44,16 +44,18 @@ npx wrangler deploy
 npx wrangler secret put JOBS_SECRET   # same value as on Vercel
 ```
 
-It calls these jobs (see `scheduler/wrangler.toml`; three cron triggers, within the free plan):
+One trigger, every 5 minutes, calls `POST /internal/jobs/tick`. The backend runs every job that is due, most overdue first, within a time budget (`JOBS_TICK_BUDGET_MS`, default 8000 ms, to stay under the Vercel function limit; raise it only if you raise the function's maxDuration). Each job runs at most once per slot of its `everyMinutes` (clock-aligned: an hourly job runs once each hour), and `job_runs` is the lock, so overlapping calls never run a job twice. New jobs need no Worker change.
 
-| Schedule | Job | What it does |
+| Every | Job | What it does |
 |---|---|---|
-| every 5 minutes | `process-alert-events` | Finishes new-listing matching that was cut short or never started (the publishing request does its own matching first; on Vercel that can be stopped early, so this is the safety net) |
-| every 10 minutes | `send-held` | Sends pushes held back during quiet hours |
-| every hour | `daily-digest` | Emails each person at their local digest hour |
-| every hour | `expiry-warnings` | Warns agents about listings expiring in about 3 days and 1 day |
+| 5 minutes | `process-alert-events` | Finishes new-listing matching that was cut short or never started (the publishing request does its own matching first; on Vercel that can be stopped early, so this is the safety net) |
+| 10 minutes | `send-held` | Sends pushes held back during quiet hours |
+| hour | `daily-digest` | Emails each person at their local digest hour |
+| hour | `expiry-warnings` | Warns agents about listings expiring in about 3 days and 1 day |
 
-After upgrading from phase 1, redeploy the Worker so it picks up the new triggers (`npx wrangler deploy`).
+Backup: after an authenticated request, each server instance also runs a tick at most once every 5 minutes, after the response is sent (`JOBS_LAZY_TICK=off` turns this off). Admins can press **Run all due now** on the System page; it shows the last tick and warns when there has been none for 15 minutes.
+
+After this change, redeploy the Worker so it has the single trigger (`npx wrangler deploy`).
 Check health at `GET /api/v1/internal/jobs` (send `x-job-secret`): `healthy: false` means a job is overdue.
 
 ## Upgrade note: device tokens
