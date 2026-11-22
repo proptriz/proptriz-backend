@@ -38,6 +38,8 @@ export interface AlertRequest {
   emailNow?: (ctx: { to: string; locale: AlertLocale; url: string }) => Promise<void>;
   /** For messages the person just asked for (e.g. a test): skip quiet hours and the daily cap. */
   immediate?: boolean;
+  /** 'never': inbox and email only, no push (a search the person set to a daily digest). Default 'auto'. */
+  push?: 'auto' | 'never';
 }
 
 export interface AlertOutcome {
@@ -110,7 +112,13 @@ export async function routeAlert(request: AlertRequest, now: Date = new Date()):
   if (!notification) return { status: 'duplicate' };
 
   // 2. Push
-  const push = await deliverPush(notification, settings, now, request.immediate);
+  let push: PushStatus;
+  if (request.push === 'never') {
+    push = 'skipped';
+    await store.setPushResult(notification.id, 'skipped');
+  } else {
+    push = await deliverPush(notification, settings, now, request.immediate);
+  }
 
   // 3. Email
   const hasEmail = settings.emailEnabled && !!settings.email;

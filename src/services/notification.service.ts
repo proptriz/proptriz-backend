@@ -14,7 +14,7 @@ import { AlertOutcome, routeAlert } from './alertRouter.service';
  */
 export async function notifyNewListing(
   userId: string,
-  opts: { listing: ListingSummary; savedSearchId?: string; searchName?: string },
+  opts: { listing: ListingSummary; savedSearchId?: string; searchName?: string; instant?: boolean },
 ): Promise<AlertOutcome> {
   const { listing } = opts;
   return routeAlert({
@@ -22,6 +22,8 @@ export async function notifyNewListing(
     type: 'new_listing',
     propertyId: listing.id,
     savedSearchId: opts.savedSearchId,
+    // A search set to a daily digest never pushes: it goes to the inbox and the digest email.
+    push: opts.instant === false ? 'never' : 'auto',
     imageUrl: listing.imageUrl,
     url: listingUrl(listing.id),
     content: (locale) => {
@@ -56,7 +58,7 @@ export async function notifyListingEnquiry(
   });
 }
 
-/** Warn the agent/owner shortly before a listing expires. One alert per listing per expiry date. */
+/** Warn the agent/owner shortly before a listing expires. One alert per listing, expiry date and warning (3 days, 1 day). */
 export async function notifyListingExpiring(
   userId: string,
   username: string,
@@ -67,7 +69,7 @@ export async function notifyListingExpiring(
     userId,
     type: 'expiring',
     propertyId: listing.id,
-    dedupeKey: `expiring:${listing.id}:${opts.expiresOn}`,
+    dedupeKey: `expiring:${listing.id}:${opts.expiresOn}:${daysLeft}`,
     url: editListingUrl(listing.id),
     content: (locale) => {
       const copy = alertCopy(locale);

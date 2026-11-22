@@ -44,10 +44,33 @@ npx wrangler deploy
 npx wrangler secret put JOBS_SECRET   # same value as on Vercel
 ```
 
-It calls `send-held` every 10 minutes and `daily-digest` every hour.
+It calls these jobs (see `scheduler/wrangler.toml`; three cron triggers, within the free plan):
+
+| Schedule | Job | What it does |
+|---|---|---|
+| every 5 minutes | `process-alert-events` | Finishes new-listing matching that was cut short or never started (the publishing request does its own matching first; on Vercel that can be stopped early, so this is the safety net) |
+| every 10 minutes | `send-held` | Sends pushes held back during quiet hours |
+| every hour | `daily-digest` | Emails each person at their local digest hour |
+| every hour | `expiry-warnings` | Warns agents about listings expiring in about 3 days and 1 day |
+
+After upgrading from phase 1, redeploy the Worker so it picks up the new triggers (`npx wrangler deploy`).
 Check health at `GET /api/v1/internal/jobs` (send `x-job-secret`): `healthy: false` means a job is overdue.
 
 ## Upgrade note: device tokens
 
 `device_tokens` documents now link to the user with an ObjectId field `user` (was the string `userId`).
 Old rows are ignored, so people re-register on next app open. To clean up: `db.device_tokens.deleteMany({ user: { $exists: false } })`.
+
+## Saved searches (phase 2)
+
+New collections `saved_searches` and `alert_events` are created on first use. Their indexes are built when the app starts, so deploy once and let it run before the first listing is published.
+`alert_events` rows delete themselves after 30 days. A person can keep up to 10 saved searches.
+
+How a new listing reaches people: publishing writes one `alert_events` row, the response is sent, then matching runs: one indexed lookup finds the saved searches that cover the listing (area, rent or sale, type, price), keywords are checked in memory, and each person gets one alert through the router (inbox always; push, email as their settings allow). A search set to "daily" never pushes; it goes to the inbox and the daily digest email. If matching is cut short, `process-alert-events` resumes it from where it stopped.
+
+API (all need sign-in; a person only sees their own searches):
+`GET /api/v1/alerts/searches`, `POST /api/v1/alerts/searches`, `PATCH /api/v1/alerts/searches/:id`, `DELETE /api/v1/alerts/searches/:id`, `GET /api/v1/alerts/searches/preview`.
+
+Agent alerts: an "enquiry" alert goes to the owner the first time a person taps Call, Email or Chat on their listing (one alert per person per listing). "Expiring" alerts go out about 3 days and 1 day before a listing expires.
+
+Not covered yet: price-drop and relist alerts (phase 3), and radius ("near me") searches; searches are by area, rent or sale, type, price and keywords.

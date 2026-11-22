@@ -757,19 +757,33 @@ class PropertyService {
     propertyId: string,
     authUser: IUser,
     channel: "call" | "email" | "chat"
-  ): Promise<{ postcode: string | null; owner: boolean }> {
-    const property = await Property.findById(propertyId).select("user +postcode.code").lean();
+  ): Promise<{
+    postcode: string | null;
+    owner: boolean;
+    /** True when this person had not contacted this listing before. Not sent to the client. */
+    firstContact: boolean;
+    /** Who to tell, and about what. Not sent to the client. */
+    listing: IProperty | null;
+  }> {
+    const property = await Property.findById(propertyId)
+      .select("user username title price currency listed_for period banner images address place +postcode.code")
+      .lean();
     if (!property) throw new Error("Property not found");
 
     const owner = String(property.user) === String(authUser._id);
+    let firstContact = false;
     if (!owner) {
-      await PropertyContact.updateOne(
+      const result = await PropertyContact.updateOne(
         { property: property._id, user: authUser._id, channel },
         { $setOnInsert: { property: property._id, user: authUser._id, channel } },
         { upsert: true }
       );
+      // The same person tapping Call and then Chat is still one enquirer; alert only on their first tap.
+      firstContact =
+        result.upsertedCount === 1 &&
+        (await PropertyContact.countDocuments({ property: property._id, user: authUser._id })) === 1;
     }
-    return { postcode: property.postcode?.code ?? null, owner };
+    return { postcode: property.postcode?.code ?? null, owner, firstContact, listing: owner ? null : (property as IProperty) };
   }
 
   /** Full postcode for the owner, or for a user who has already contacted the agent. */
