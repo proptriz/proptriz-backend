@@ -9,9 +9,8 @@ import { ListForEnum } from '../models/enums/ListForEnum';
 import { PropertyStatusEnum } from '../models/enums/PropertyStatusEnum';
 import { ladderFilters, placeLadderFilters } from '../postcode';
 import { searchFingerprint, searchLocationKey } from './locationKeys';
+import { entitlements } from './entitlements';
 
-/** Saved searches one person can keep. Keeps matching cheap and the inbox from flooding. */
-export const MAX_SAVED_SEARCHES = 10;
 const MAX_KEYWORDS = 5;
 const PREVIEW_CAP = 100;
 
@@ -20,6 +19,9 @@ export class SavedSearchValidationError extends Error {
 }
 export class SavedSearchLimitError extends Error {
   status = 409;
+  constructor(message: string, public limit: number) {
+    super(message);
+  }
 }
 export class SavedSearchNotFoundError extends Error {
   status = 404;
@@ -186,14 +188,23 @@ export async function listSavedSearches(userId: string) {
   return docs.map(toSavedSearchDTO);
 }
 
-export async function createSavedSearch(userId: string, input: SavedSearchInput) {
+/**
+ * Save a search. `limit` is the person's own allowance (see entitlements.ts).
+ * People who saved more before the limit came in keep every search and can
+ * still pause and edit them, but cannot add one until they are under it.
+ */
+export async function createSavedSearch(
+  userId: string,
+  input: SavedSearchInput,
+  limit: number = entitlements().savedSearches,
+) {
   const criteria = parseCriteria(input);
   const frequency = parseFrequency(input.frequency) ?? 'instant';
   const name = parseName(input.name) ?? defaultSearchName(criteria);
   const user = new Types.ObjectId(userId);
 
-  if ((await SavedSearch.countDocuments({ user })) >= MAX_SAVED_SEARCHES) {
-    throw new SavedSearchLimitError(`You can save up to ${MAX_SAVED_SEARCHES} searches. Delete one to add another.`);
+  if ((await SavedSearch.countDocuments({ user })) >= limit) {
+    throw new SavedSearchLimitError(`You can save up to ${limit} searches. Delete one to add another.`, limit);
   }
 
   try {

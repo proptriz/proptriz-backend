@@ -64,7 +64,7 @@ Old rows are ignored, so people re-register on next app open. To clean up: `db.d
 ## Saved searches (phase 2)
 
 New collections `saved_searches` and `alert_events` are created on first use. Their indexes are built when the app starts, so deploy once and let it run before the first listing is published.
-`alert_events` rows delete themselves after 30 days. A person can keep up to 10 saved searches.
+`alert_events` rows delete themselves after 30 days. A person can keep up to 3 saved searches on the free plan (`src/config/plans.ts`); people who saved more before keep them all but cannot add one until they are under the limit. "Want more? Tell us" clicks are stored in `feature_interest` (one row per person and feature).
 
 How a new listing reaches people: publishing writes one `alert_events` row, the response is sent, then matching runs: one indexed lookup finds the saved searches that cover the listing (area, rent or sale, type, price), keywords are checked in memory, and each person gets one alert through the router (inbox always; push, email as their settings allow). A search set to "daily" never pushes; it goes to the inbox and the daily digest email. If matching is cut short, `process-alert-events` resumes it from where it stopped.
 
