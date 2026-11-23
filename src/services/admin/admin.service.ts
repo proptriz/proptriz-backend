@@ -26,6 +26,7 @@ import {
 import { sendToTokens } from "../pushNotification.service";
 import { IUser } from "../../types";
 import logger from "../../config/loggingConfig";
+import { geoMatch, listingOwnersIn, parseGeo } from "./geo.service";
 
 export class AdminError extends Error {
   constructor(message: string, public statusCode = 400) {
@@ -91,6 +92,9 @@ export async function listUsers(query: Record<string, unknown>) {
   const filter: Record<string, unknown> = {};
   if (query.role === "admin" || query.role === "user") filter.role = query.role;
   if (query.status === "active" || query.status === "suspended") filter.status = query.status;
+  // Geography: people with at least one listing in the area.
+  const geo = parseGeo(query);
+  if (geo) filter._id = { $in: await listingOwnersIn(geo) };
 
   const rx = searchRegex(query.q);
   if (rx) {
@@ -271,7 +275,8 @@ export async function listProperties(query: Record<string, unknown>) {
   if (typeof query.status === "string" && statuses.includes(query.status)) filter.status = query.status;
   if (typeof query.category === "string" && query.category) filter.category = query.category;
   if (typeof query.listed_for === "string" && query.listed_for) filter.listed_for = query.listed_for;
-  if (typeof query.country === "string" && /^[A-Za-z]{2}$/.test(query.country)) filter.country = query.country.toUpperCase();
+  // Geography: country > region > subregion > district/area (?country=&region=&subregion=&area=).
+  Object.assign(filter, geoMatch(parseGeo(query)));
   if (typeof query.user === "string" && Types.ObjectId.isValid(query.user)) filter.user = new Types.ObjectId(query.user);
   if (query.stale === "true") {
     filter.status = PropertyStatusEnum.available;

@@ -15,6 +15,7 @@ import { NotificationSettings } from "../../models/notificationSettings";
 import { PostcodeUsage } from "../../postcode/models";
 import { PropertyStatusEnum } from "../../models/enums/PropertyStatusEnum";
 import { getJobStatus, getLastTickAt, TICK_STALE_MS } from "../jobs.service";
+import { GeoFilter, geoMatch, listingIdsIn, listingOwnersIn } from "./geo.service";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number, now: Date) => new Date(now.getTime() - days * DAY_MS);
@@ -36,11 +37,21 @@ function groupCount(model: Model<any>, field: string, match: Record<string, unkn
 
 // ─── Overview ─────────────────────────────────────────────────────────────────
 
-export async function getOverview(now: Date = new Date()) {
+/**
+ * Headline numbers. With a geography, listings are those in the area,
+ * contacts and reviews are those on its listings, and users are the people
+ * with a listing there. Landmarks and alert engagement stay global.
+ */
+export async function getOverview(now: Date = new Date(), geo: GeoFilter | null = null) {
   const d7 = daysAgo(7, now);
   const d30 = daysAgo(30, now);
   const in7 = new Date(now.getTime() + 7 * DAY_MS);
   const liveSince = daysAgo(LIVE_DEVICE_DAYS, now);
+
+  const p = geoMatch(geo);
+  const [ids, owners] = geo ? await Promise.all([listingIdsIn(geo), listingOwnersIn(geo)]) : [null, null];
+  const u: Record<string, unknown> = owners ? { _id: { $in: owners } } : {};
+  const onListing: Record<string, unknown> = ids ? { property: { $in: ids } } : {};
 
   const [
     usersTotal, usersNew7, usersNew30, usersActive7, usersActive30, admins, suspended, onboarded,
@@ -49,30 +60,30 @@ export async function getOverview(now: Date = new Date()) {
     contactsTotal, contactsNew30, contactsByChannel,
     landmarksTotal, devicesLive, pushOptIn, emailOptIn, alerts30,
   ] = await Promise.all([
-    User.countDocuments(),
-    User.countDocuments({ createdAt: { $gte: d7 } }),
-    User.countDocuments({ createdAt: { $gte: d30 } }),
-    User.countDocuments({ last_login_at: { $gte: d7 } }),
-    User.countDocuments({ last_login_at: { $gte: d30 } }),
-    User.countDocuments({ role: "admin" }),
-    User.countDocuments({ status: "suspended" }),
-    User.countDocuments({ onboarding_completed: true }),
+    User.countDocuments(u),
+    User.countDocuments({ ...u, createdAt: { $gte: d7 } }),
+    User.countDocuments({ ...u, createdAt: { $gte: d30 } }),
+    User.countDocuments({ ...u, last_login_at: { $gte: d7 } }),
+    User.countDocuments({ ...u, last_login_at: { $gte: d30 } }),
+    User.countDocuments({ ...u, role: "admin" }),
+    User.countDocuments({ ...u, status: "suspended" }),
+    User.countDocuments({ ...u, onboarding_completed: true }),
 
-    Property.countDocuments(),
-    Property.countDocuments({ createdAt: { $gte: d7 } }),
-    Property.countDocuments({ createdAt: { $gte: d30 } }),
-    groupCount(Property, "status"),
-    Property.countDocuments({ status: PropertyStatusEnum.available, expired_by: { $gte: now, $lte: in7 } }),
+    Property.countDocuments(p),
+    Property.countDocuments({ ...p, createdAt: { $gte: d7 } }),
+    Property.countDocuments({ ...p, createdAt: { $gte: d30 } }),
+    groupCount(Property, "status", p),
+    Property.countDocuments({ ...p, status: PropertyStatusEnum.available, expired_by: { $gte: now, $lte: in7 } }),
     // Past their expiry date but still shown as available: candidates for "expire stale".
-    Property.countDocuments({ status: PropertyStatusEnum.available, expired_by: { $lt: now } }),
+    Property.countDocuments({ ...p, status: PropertyStatusEnum.available, expired_by: { $lt: now } }),
 
-    PropertyReview.countDocuments(),
-    PropertyReview.countDocuments({ createdAt: { $gte: d30 } }),
-    PropertyReview.aggregate<{ avg: number }>([{ $group: { _id: null, avg: { $avg: "$rating" } } }]),
+    PropertyReview.countDocuments(onListing),
+    PropertyReview.countDocuments({ ...onListing, createdAt: { $gte: d30 } }),
+    PropertyReview.aggregate<{ avg: number }>([{ $match: onListing }, { $group: { _id: null, avg: { $avg: "$rating" } } }]),
 
-    PropertyContact.countDocuments(),
-    PropertyContact.countDocuments({ createdAt: { $gte: d30 } }),
-    groupCount(PropertyContact, "channel"),
+    PropertyContact.countDocuments(onListing),
+    PropertyContact.countDocuments({ ...onListing, createdAt: { $gte: d30 } }),
+    groupCount(PropertyContact, "channel", onListing),
 
     Landmark.countDocuments(),
     DeviceToken.countDocuments({ lastSeenAt: { $gte: liveSince } }),
@@ -85,6 +96,7 @@ export async function getOverview(now: Date = new Date()) {
 
   return {
     generatedAt: now.toISOString(),
+    geo,
     users: {
       total: usersTotal,
       new7d: usersNew7,
@@ -136,14 +148,22 @@ const SERIES: Record<string, { model: Model<any>; field: string; match?: Record<
 };
 export const SERIES_METRICS = Object.keys(SERIES);
 
+/** Metrics a geography applies to: listings in the area, and contacts on them. */
+export const GEO_METRICS = ["properties", "contacts"];
+
 /** Daily counts (UTC days) for the last `days` days, with zero-filled gaps. */
-export async function getTimeseries(metric: string, days: number, now: Date = new Date()) {
+export async function getTimeseries(metric: string, days: number, now: Date = new Date(), geo: GeoFilter | null = null) {
   const def = SERIES[metric];
   if (!def) throw new Error(`Unknown metric: ${metric}`);
 
+  const geoApplied = !!geo && GEO_METRICS.includes(metric);
+  let geoFilter: Record<string, unknown> = {};
+  if (geoApplied && metric === "properties") geoFilter = geoMatch(geo);
+  if (geoApplied && metric === "contacts") geoFilter = { property: { $in: await listingIdsIn(geo!) } };
+
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (days - 1) * DAY_MS);
   const pipeline: PipelineStage[] = [
-    { $match: { ...(def.match ?? {}), [def.field]: { $gte: start } } },
+    { $match: { ...(def.match ?? {}), ...geoFilter, [def.field]: { $gte: start } } },
     { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: `$${def.field}` } }, count: { $sum: 1 } } },
   ];
   const rows = await def.model.aggregate<CountRow>(pipeline);
@@ -153,33 +173,36 @@ export async function getTimeseries(metric: string, days: number, now: Date = ne
     const day = new Date(start.getTime() + i * DAY_MS).toISOString().slice(0, 10);
     return { date: day, count: byDay[day] ?? 0 };
   });
-  return { metric, days, total: points.reduce((s, p) => s + p.count, 0), points };
+  return { metric, days, geoApplied, total: points.reduce((s, p) => s + p.count, 0), points };
 }
 
 // ─── Breakdowns ───────────────────────────────────────────────────────────────
 
-export async function getBreakdowns() {
+/** Listing breakdowns (within a geography when given); the user breakdowns stay global. */
+export async function getBreakdowns(geo: GeoFilter | null = null) {
+  const p = geoMatch(geo);
   const [
     category, listedFor, currency, country, region, status,
     providers, userTypes, platforms,
   ] = await Promise.all([
-    groupCount(Property, "category"),
-    groupCount(Property, "listed_for"),
-    groupCount(Property, "currency"),
-    groupCount(Property, "country"),
+    groupCount(Property, "category", p),
+    groupCount(Property, "listed_for", p),
+    groupCount(Property, "currency", p),
+    groupCount(Property, "country", p),
     Property.aggregate<CountRow>([
-      { $match: { "place.region": { $exists: true, $ne: null } } },
+      { $match: { ...p, "place.region": { $exists: true, $ne: null } } },
       { $group: { _id: "$place.region", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: 10 },
     ]),
-    groupCount(Property, "status"),
+    groupCount(Property, "status", p),
     groupCount(AuthIdentity, "provider"),
     groupCount(UserSettings, "user_type"),
     groupCount(DeviceToken, "platform"),
   ]);
 
   return {
+    geo,
     properties: {
       category: toMap(category),
       listedFor: toMap(listedFor),
