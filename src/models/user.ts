@@ -1,4 +1,5 @@
 import mongoose, { InferSchemaType, Schema } from "mongoose";
+import { DEFAULT_PLAN, PLANS } from "../config/plans";
 
 const userSchema = new Schema(
   {
@@ -59,6 +60,13 @@ const userSchema = new Schema(
     suspended_at: {
       type: Date,
       default: null,
+    },
+
+    // What the account is allowed (see src/config/plans.ts). Everyone is "free" for now.
+    plan: {
+      type: String,
+      enum: PLANS,
+      default: DEFAULT_PLAN,
     },
   },
   { timestamps: true }
