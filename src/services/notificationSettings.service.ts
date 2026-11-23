@@ -7,6 +7,8 @@ import {
 import { SWITCHABLE_ALERT_TYPES } from '../models/notification';
 import { DEFAULT_TIMEZONE, isValidClockTime, isValidTimeZone } from '../utils/alertTime';
 import logger from '../config/loggingConfig';
+import User from '../models/user';
+import UserSettings from '../models/userSettings';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -120,14 +122,49 @@ export function toSettingsDTO(doc: INotificationSettings): NotificationPreferenc
   };
 }
 
+// ─── Contact defaults ─────────────────────────────────────────────────────────
+// Until the person types their own, the alert email is the account's registered
+// email (falling back to the profile's contact email) and the WhatsApp number is
+// the one on their profile. Channels stay off; only the contact details are filled.
+
+/** A profile number as WhatsApp wants it (+countrycode...), or undefined when it cannot be one. */
+export function toWhatsappNumber(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  let p = String(raw).replace(/[^\d+]/g, '');
+  if (/^0\d{10}$/.test(p)) p = `+234${p.slice(1)}`; // Nigerian local format, as the app normalises it
+  else if (/^\d{11,15}$/.test(p)) p = `+${p}`;
+  return WHATSAPP_RE.test(p) ? p : undefined;
+}
+
+export async function contactDefaults(userId: string): Promise<{ email?: string; whatsappNumber?: string }> {
+  const _id = new Types.ObjectId(userId);
+  const [user, profile] = await Promise.all([
+    User.findById(_id).select('primary_email').lean(),
+    UserSettings.findOne({ user: _id }).select('email whatsapp').lean(),
+  ]);
+  const email = [user?.primary_email, profile?.email]
+    .map((e) => (typeof e === 'string' ? e.trim().toLowerCase() : ''))
+    .find((e) => e && EMAIL_RE.test(e));
+  return { email: email || undefined, whatsappNumber: toWhatsappNumber(profile?.whatsapp) };
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-/** Get a user's notification settings, creating defaults (all channels off) if none exist yet. */
+/**
+ * Get a user's notification settings, creating defaults (all channels off) if none
+ * exist yet. Empty email / WhatsApp fields are filled from the account (see above).
+ */
 export async function getNotificationSettings(
   userId: string,
 ): Promise<NotificationPreferencesDTO> {
   const doc = await NotificationSettings.getOrCreate(new Types.ObjectId(userId));
-  return toSettingsDTO(doc);
+  const dto = toSettingsDTO(doc);
+  if (!dto.email || !dto.whatsappNumber) {
+    const d = await contactDefaults(userId);
+    dto.email = dto.email || d.email || null;
+    dto.whatsappNumber = dto.whatsappNumber || d.whatsappNumber || null;
+  }
+  return dto;
 }
 
 /**
@@ -142,12 +179,16 @@ export async function updateNotificationSettings(
   assertPreferencesValid(input);
 
   const existing = await NotificationSettings.getOrCreate(new Types.ObjectId(userId));
+  // Nothing saved and nothing sent: use the account's details, as the screen showed them.
+  const defaults: { email?: string; whatsappNumber?: string } = (input.email ?? existing.email) && (input.whatsappNumber ?? existing.whatsappNumber)
+    ? {}
+    : await contactDefaults(userId);
 
   const merged = {
     emailEnabled:    input.emailEnabled    ?? existing.emailEnabled,
-    email:           input.email           ?? existing.email,
+    email:           input.email           ?? existing.email ?? defaults.email,
     whatsappEnabled: input.whatsappEnabled ?? existing.whatsappEnabled,
-    whatsappNumber:  input.whatsappNumber  ?? existing.whatsappNumber,
+    whatsappNumber:  input.whatsappNumber  ?? existing.whatsappNumber ?? defaults.whatsappNumber,
     pushEnabled:     input.pushEnabled     ?? existing.pushEnabled,
   };
   assertChannelsValid(merged);
