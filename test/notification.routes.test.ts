@@ -24,8 +24,10 @@ jest.mock('../src/services/notification.service', () => ({
   notifyTest: jest.fn().mockResolvedValue({ status: 'created', push: 'sent', email: 'sent' }),
 }));
 jest.mock('../src/services/jobs.service', () => ({
+  JobLockedError: class extends Error { status = 409; },
   isKnownJob: (n: string) => n === 'send-held' || n === 'daily-digest',
   runJob: jest.fn().mockResolvedValue({ sent: 0 }),
+  runDueJobs: jest.fn().mockResolvedValue({ jobs: [{ name: 'send-held', status: 'ok' }] }),
   getJobStatus: jest.fn().mockResolvedValue({ healthy: true, jobs: [] }),
 }));
 jest.mock('../src/services/notificationSettings.service', () => ({
@@ -38,7 +40,8 @@ import notificationRoutes, { trackedLinkRoutes } from '../src/routes/notificatio
 import internalRoutes from '../src/routes/internal.routes';
 import * as store from '../src/services/alertStore';
 import { notifyTest } from '../src/services/notification.service';
-import { runJob } from '../src/services/jobs.service';
+import { runDueJobs, runJob } from '../src/services/jobs.service';
+import * as jobs from '../src/services/jobs.service';
 import { decodeUserToken } from '../src/helpers/jwt';
 import * as deviceToken from '../src/models/deviceToken';
 import * as push from '../src/services/pushNotification.service';
@@ -222,6 +225,27 @@ describe('scheduler endpoints', () => {
   it('404s an unknown job', async () => {
     const res = await request(app).post('/internal/jobs/drop-tables').set('x-job-secret', 'job-secret');
     expect(res.status).toBe(404);
+  });
+
+  it('tick needs the secret and is not treated as a job name', async () => {
+    let res = await request(app).post('/internal/jobs/tick');
+    expect(res.status).toBe(401);
+    res = await request(app).post('/internal/jobs/tick').set('x-job-secret', 'nope');
+    expect(res.status).toBe(401);
+    expect(runDueJobs).not.toHaveBeenCalled();
+
+    res = await request(app).post('/internal/jobs/tick').set('x-job-secret', 'job-secret');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ jobs: [{ name: 'send-held', status: 'ok' }] });
+    expect(runDueJobs).toHaveBeenCalledTimes(1);
+    expect(runJob).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when a job is already running', async () => {
+    (runJob as jest.Mock).mockRejectedValueOnce(new (jobs as any).JobLockedError('send-held is already running'));
+    const res = await request(app).post('/internal/jobs/send-held').set('x-job-secret', 'job-secret');
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ name: 'send-held', status: 'locked' });
   });
 });
 

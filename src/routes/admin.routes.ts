@@ -45,6 +45,7 @@ adminRoutes.delete("/landmarks/:id", admin.deleteLandmark);
 
 // ── Notifications, jobs, audit ──────────────────────────────────────────────
 adminRoutes.post("/notifications/broadcast", admin.broadcast);    // { title, body, path? }
+adminRoutes.post("/jobs/tick", admin.runAllDueNow);                // "Run all due now"
 adminRoutes.post("/jobs/:name/run", admin.runJobNow);
 adminRoutes.get("/audit", admin.listAudit);                       // ?action=&target_type=&target_id=
 
