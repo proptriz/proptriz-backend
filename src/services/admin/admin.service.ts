@@ -271,7 +271,8 @@ export async function deleteProperty(admin: IUser, id: string, reason: unknown) 
   const property = await Property.findById(_id).select("title user username images banner").lean();
   if (!property) throw new AdminError("Property not found", 404);
 
-  const reviewIds = await PropertyReview.find({ property: _id }).distinct("_id");
+  const reviewRows = await PropertyReview.find({ property: _id }).select("_id image").lean();
+  const reviewIds = reviewRows.map((r) => r._id);
   const [replies, reviews, contacts] = await Promise.all([
     PropertyReviewReply.deleteMany({ review: { $in: reviewIds } }),
     PropertyReview.deleteMany({ property: _id }),
@@ -279,8 +280,11 @@ export async function deleteProperty(admin: IUser, id: string, reason: unknown) 
   ]);
   await Property.deleteOne({ _id });
 
-  const images = Array.from(new Set([...(property.images ?? []), property.banner].filter(Boolean)));
-  await deleteFromCloudinary(images);
+  // Listing images and the deleted reviews' images. Tried now, queued if Cloudinary fails.
+  const images = Array.from(new Set(
+    [...(property.images ?? []), property.banner, ...reviewRows.map((r) => r.image)].filter(Boolean) as string[],
+  ));
+  await deleteFromCloudinary(images, "admin_delete");
 
   const details = {
     title: property.title,
@@ -332,7 +336,7 @@ export async function deleteReview(admin: IUser, id: string, reason: unknown) {
 
   const replies = await PropertyReviewReply.deleteMany({ review: _id });
   await PropertyReview.deleteOne({ _id });
-  if (review.image) await deleteFromCloudinary([review.image]);
+  if (review.image) await deleteFromCloudinary([review.image], "admin_delete");
   await computeRatings(String(review.property));
 
   const details = {

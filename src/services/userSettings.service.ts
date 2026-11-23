@@ -4,7 +4,7 @@ import User from "../models/user";
 import UserSettings, { UserSettingsType } from '../models/userSettings';
 import logger from '../config/loggingConfig';
 import AppError from '../utils/errors';
-import { deleteFromCloudinary, uploadToCloudinary } from './misc/image.service';
+import { deleteFromCloudinary, markImagesAttached, uploadToCloudinary } from './misc/image.service';
 import { IUser } from '../types';
 
 export async function getUserSettings(userId: string): Promise<UserSettingsType | null> {
@@ -183,9 +183,12 @@ export async function addOrUpdateUserSettings(
 
     await User.updateOne({ _id: user._id }, { $set: userUpdate });
 
-    // 6️⃣ Cleanup old image AFTER success
-    if (oldImageToDelete) {
-      await deleteFromCloudinary([oldImageToDelete]);
+    await markImagesAttached([newImageUrl]);
+
+    // 6️⃣ Cleanup old image AFTER success, unless it is still the account avatar
+    // (the first settings image is copied to user.avatar).
+    if (oldImageToDelete && oldImageToDelete !== user.avatar && oldImageToDelete !== finalImage) {
+      await deleteFromCloudinary([oldImageToDelete], "replaced");
     }
 
     return settings;
@@ -195,7 +198,7 @@ export async function addOrUpdateUserSettings(
     // Rollback newly uploaded image if DB failed
     logger.error('Error in addOrUpdateUserSettings', { userId, payload, error });
     if (newImageUrl) {
-      await deleteFromCloudinary([newImageUrl]);
+      await deleteFromCloudinary([newImageUrl], "save_failed");
     }
 
     if (error?.code === 11000) {

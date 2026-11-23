@@ -52,6 +52,7 @@ One trigger, every 5 minutes, calls `POST /internal/jobs/tick`. The backend runs
 | 10 minutes | `send-held` | Sends pushes held back during quiet hours |
 | hour | `daily-digest` | Emails each person at their local digest hour |
 | hour | `expiry-warnings` | Warns agents about listings expiring in about 3 days and 1 day |
+| 30 minutes | `image-cleanup` | Deletes uploads that were never saved and retries Cloudinary deletions that failed (see docs/image-cleanup.md) |
 
 Backup: after an authenticated request, each server instance also runs a tick at most once every 5 minutes, after the response is sent (`JOBS_LAZY_TICK=off` turns this off). Admins can press **Run all due now** on the System page; it shows the last tick and warns when there has been none for 15 minutes.
 
