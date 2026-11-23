@@ -42,11 +42,13 @@ jest.mock('../src/services/alertRouter.service', () => ({ sendHeldPushes: jest.f
 jest.mock('../src/services/listingMatcher.service', () => ({ processPendingEvents: jest.fn() }));
 jest.mock('../src/services/expiryWarnings.service', () => ({ sendExpiryWarnings: jest.fn() }));
 jest.mock('../src/services/imageCleanup.service', () => ({ runImageCleanup: jest.fn() }));
+jest.mock('../src/services/admin/admin.service', () => ({ expireStaleProperties: jest.fn(), SYSTEM_ACTOR: { display_name: 'system' } }));
 
 import { sendDailyDigests, sendHeldPushes } from '../src/services/alertRouter.service';
 import { processPendingEvents } from '../src/services/listingMatcher.service';
 import { sendExpiryWarnings } from '../src/services/expiryWarnings.service';
 import { runImageCleanup } from '../src/services/imageCleanup.service';
+import { expireStaleProperties } from '../src/services/admin/admin.service';
 import {
   dueJobs, getLastTickAt, JobLockedError, JOBS, LOCK_TTL_MS, runDueJobs, runJob, slotStart, TICK_ROW,
 } from '../src/services/jobs.service';
@@ -58,6 +60,7 @@ const RUNNERS = {
   'expiry-warnings': sendExpiryWarnings as jest.Mock,
   'daily-digest': sendDailyDigests as jest.Mock,
   'image-cleanup': runImageCleanup as jest.Mock,
+  'expire-stale': expireStaleProperties as jest.Mock,
 };
 const at = (iso: string) => new Date(`2026-11-22T${iso}:00.000Z`);
 const ran = (name: string, startedAt: Date, lastStatus = 'ok') => table.push({ name, lastStartedAt: startedAt, lastStatus, runs: 1 });
@@ -80,7 +83,7 @@ describe('due-job selection', () => {
     ran('process-alert-events', at('13:30')); // 5-minute job, 10m late
     ran('expiry-warnings', at('13:01'));      // hourly, ran this hour: not due
     const due = await dueJobs(at('13:45'));
-    expect(due.map((d) => d.name)).toEqual(['daily-digest', 'image-cleanup', 'send-held', 'process-alert-events']);
+    expect(due.map((d) => d.name)).toEqual(['daily-digest', 'expire-stale', 'image-cleanup', 'send-held', 'process-alert-events']);
   });
 
   it('runs an hourly job once per clock hour, whatever minute the tick lands on', async () => {
@@ -146,6 +149,7 @@ describe('runDueJobs', () => {
     ran('process-alert-events', at('12:00'));
     ran('expiry-warnings', at('12:00'));
     ran('image-cleanup', at('12:00'));
+    ran('expire-stale', at('12:00'));
     const summary = await runDueJobs(at('13:45'), { budgetMs: 8_000, clock });
     expect(summary.jobs[0]).toMatchObject({ name: 'daily-digest', status: 'ok' });
     expect(summary.jobs.slice(1).every((j) => j.status === 'skipped' && j.reason === 'time')).toBe(true);
@@ -160,6 +164,7 @@ describe('runDueJobs', () => {
     ran('process-alert-events', at('13:45'));
     ran('expiry-warnings', at('13:01'));
     ran('image-cleanup', at('13:31'));
+    ran('expire-stale', at('13:02'));
     const summary = await runDueJobs(at('13:45'), { budgetMs: 50 });
     expect(summary.jobs).toEqual([{ name: 'daily-digest', status: 'timeout', durationMs: expect.any(Number) }]);
     expect(summary.durationMs).toBeLessThan(280);

@@ -110,6 +110,9 @@ const propertySchema = new Schema<IProperty>(
       required: true,
       default: PropertyStatusEnum.available,
     },
+    // Set when an admin's suspension of the owner hid this listing, so reinstating
+    // the account brings back exactly those listings and no others.
+    hidden_by_suspension: { type: Boolean },
   },
   { timestamps: true }
 );
