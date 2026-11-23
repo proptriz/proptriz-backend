@@ -17,6 +17,8 @@ export interface SavedSearchLocation {
   place?: { country: string; region?: string; subregion?: string; area?: string };
   /** What to show in the app, e.g. "Lekki, Lagos". Display only. */
   label?: string;
+  /** Set when the search was saved from a map pin: the width the pin was snapped to. The pin itself is never stored. */
+  tier?: 'area' | 'district' | 'subregion' | 'region';
 }
 
 export interface ISavedSearch extends Document {
@@ -60,6 +62,7 @@ const SavedSearchSchema = new Schema<ISavedSearch>(
         area: String,
       },
       label: { type: String, maxlength: 120 },
+      tier: { type: String, enum: ['area', 'district', 'subregion', 'region'] },
     },
     locationKey: { type: String },
     frequency: { type: String, enum: SEARCH_FREQUENCIES, default: 'instant', required: true },

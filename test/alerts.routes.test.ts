@@ -130,3 +130,21 @@ describe('feature interest route', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('pin rate limit', () => {
+  beforeEach(signedIn);
+
+  it('limits requests that carry a pin (paid lookup), but not other previews', async () => {
+    for (let i = 0; i < 20; i++) {
+      const ok = await request(app).get('/alerts/searches/preview?pin_lat=6.4&pin_lng=3.4').set('Authorization', 'Bearer t');
+      expect(ok.status).toBe(200);
+    }
+    const limited = await request(app).get('/alerts/searches/preview?pin_lat=6.4&pin_lng=3.4').set('Authorization', 'Bearer t');
+    expect(limited.status).toBe(429);
+    const post = await request(app).post('/alerts/searches').set('Authorization', 'Bearer t').send({ pin_lat: 6.4, pin_lng: 3.4 });
+    expect(post.status).toBe(429);
+
+    const plain = await request(app).get('/alerts/searches/preview?category=house').set('Authorization', 'Bearer t');
+    expect(plain.status).toBe(200);
+  });
+});
