@@ -47,7 +47,14 @@ adminRoutes.get("/landmarks", admin.listLandmarks);               // ?q=&categor
 adminRoutes.delete("/landmarks/:id", admin.deleteLandmark);
 
 // ── Notifications, jobs, audit ──────────────────────────────────────────────
-adminRoutes.post("/notifications/broadcast", admin.broadcast);    // { title, body, path? }
+adminRoutes.post("/notifications/broadcast", admin.broadcast);    // { title, body, path?, serviceMessage?, confirm? }
+// Custom alerts to chosen users (WP6). Body for both:
+// { sendId, recipients: { userIds?, names?, segment? }, class: announcement|system,
+//   channels: [inbox, push?, email?], message: { en: {title, body}, fr?, sw? }, path?, confirmCount? }
+adminRoutes.post("/notifications/preview", admin.previewSend);
+adminRoutes.post("/notifications/send", admin.sendNotification);
+adminRoutes.get("/notifications/sends", admin.listSends);          // ?page=&limit=
+adminRoutes.get("/notifications/sends/:sendId", admin.sendReport);
 adminRoutes.post("/jobs/tick", admin.runAllDueNow);                // "Run all due now"
 adminRoutes.post("/jobs/:name/run", admin.runJobNow);
 adminRoutes.get("/audit", admin.listAudit);                       // ?action=&target_type=&target_id=

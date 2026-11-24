@@ -24,12 +24,20 @@ export interface INotificationSettings extends Document {
   digestHour:      number;
   /** Per-alert-type switches. A type that is off creates no alert at all. */
   types:           AlertTypeSwitches;
+  /** Announcements by push / by email. Inbox is controlled by types.announcement. */
+  announcementPush:  boolean;
+  announcementEmail: boolean;
   createdAt:       Date;
   updatedAt:       Date;
 }
 
 export const DEFAULT_QUIET_HOURS = { enabled: true, start: '21:00', end: '07:00' };
 export const DEFAULT_DIGEST_HOUR = 8;
+/**
+ * Announcements reach the inbox of everyone who has not switched them off, but
+ * push and email only people who opted in. One constant drives both defaults.
+ */
+export const ANNOUNCEMENT_DEFAULT_OPT_IN = false;
 
 export function defaultTypeSwitches(): AlertTypeSwitches {
   return Object.fromEntries(SWITCHABLE_ALERT_TYPES.map((t) => [t, true])) as AlertTypeSwitches;
@@ -89,6 +97,8 @@ const NotificationSettingsSchema = new Schema<INotificationSettings>(
     },
     digestHour: { type: Number, min: 0, max: 23, default: DEFAULT_DIGEST_HOUR },
     types: typeSwitchFields,
+    announcementPush:  { type: Boolean, default: ANNOUNCEMENT_DEFAULT_OPT_IN },
+    announcementEmail: { type: Boolean, default: ANNOUNCEMENT_DEFAULT_OPT_IN },
   },
   { timestamps: true }
 );

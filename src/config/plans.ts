@@ -14,8 +14,15 @@ export interface Entitlements {
   activeListings: number | null;
   /** Featured listing slots. Placeholder: featuring does not exist yet. */
   featuredSlots: number;
+  /** Admin sends (WP6): recipients per message, per admin per day, and the size above which the admin types the count to confirm. */
+  adminSend: { perMessage: number; perDay: number; confirmAbove: number };
 }
 
 export const PLAN_TABLE: Record<Plan, Entitlements> = {
-  free: { savedSearches: 3, activeListings: null, featuredSlots: 0 },
+  free: {
+    savedSearches: 3,
+    activeListings: null,
+    featuredSlots: 0,
+    adminSend: { perMessage: 500, perDay: 2000, confirmAbove: 50 },
+  },
 };

@@ -5,6 +5,8 @@ import * as admin from "../services/admin/admin.service";
 import { AdminError } from "../services/admin/admin.service";
 import { isKnownJob, JobLockedError, runDueJobs, runJob } from "../services/jobs.service";
 import { IUser } from "../types";
+import AppError from "../utils/errors";
+import * as sends from "../services/admin/adminSend.service";
 import { geoOptions, parseGeo } from "../services/admin/geo.service";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -16,6 +18,10 @@ const handle = (label: string, fn: Handler) => async (req: Request, res: Respons
     if (!res.headersSent) res.json(result);
   } catch (err: any) {
     if (err instanceof AdminError) return res.status(err.statusCode).json({ message: err.message });
+    if (err instanceof AppError) {
+      const e = err as AppError & { code?: string; details?: Record<string, unknown> };
+      return res.status(e.statusCode).json({ message: e.message, ...(e.code ? { code: e.code } : {}), ...(e.details ?? {}) });
+    }
     logger.error(`[Admin] ${label} failed:`, err);
     return res.status(500).json({ message: `${label} failed` });
   }
@@ -73,6 +79,10 @@ export const deleteLandmark = handle("Delete landmark", (req) => admin.deleteLan
 // ─── Notifications, jobs, audit ──────────────────────────────────────────────
 
 export const broadcast = handle("Broadcast", (req) => admin.broadcast(me(req), req.body));
+export const previewSend = handle("Preview recipients", (req) => sends.previewRecipients(me(req), req.body));
+export const sendNotification = handle("Send", (req) => sends.sendToUsers(me(req), req.body));
+export const listSends = handle("Send history", (req) => sends.listSends(req.query));
+export const sendReport = handle("Delivery report", (req) => sends.sendReport(String(req.params.sendId)));
 
 export const runJobNow = handle("Run job", async (req, res) => {
   const { name } = req.params;

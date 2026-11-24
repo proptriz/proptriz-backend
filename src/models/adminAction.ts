@@ -14,6 +14,7 @@ export const ADMIN_ACTIONS = [
   "landmark.delete",
   "notification.send",
   "notification.broadcast",
+  "notification.send_batch",
   "job.run",
 ] as const;
 export type AdminActionType = typeof ADMIN_ACTIONS[number];
