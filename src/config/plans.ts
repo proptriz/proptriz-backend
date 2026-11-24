@@ -16,6 +16,8 @@ export interface Entitlements {
   featuredSlots: number;
   /** Admin sends (WP6): recipients per message, per admin per day, and the size above which the admin types the count to confirm. */
   adminSend: { perMessage: number; perDay: number; confirmAbove: number };
+  /** New listings one person may publish in 24 hours (admins are exempt). */
+  listingsPerDay: number;
 }
 
 export const PLAN_TABLE: Record<Plan, Entitlements> = {
@@ -24,5 +26,6 @@ export const PLAN_TABLE: Record<Plan, Entitlements> = {
     activeListings: null,
     featuredSlots: 0,
     adminSend: { perMessage: 500, perDay: 2000, confirmAbove: 50 },
+    listingsPerDay: 10,
   },
 };

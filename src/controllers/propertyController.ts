@@ -11,6 +11,10 @@ import { toListingSummary } from "../services/listingSummary";
 import type { MatchTier, TierFilter } from "../postcode";
 import { assertCanList, ContactRequiredError, isRelist } from "../services/ownerContact.service";
 import { assertListingOwner, stripServerFields } from "../services/listingAccess";
+import {
+  assertListingQuota, DuplicateSuspectedError, ListingLimitError, ownDuplicateCandidates, recordOwnerConfirmed,
+  refreshFingerprint, scanListing,
+} from "../services/duplicates/duplicates.service";
 import AppError from "../utils/errors";
 // import {populateUsertype} from "../../scripts/propMigrations"
 
@@ -63,11 +67,21 @@ const PropertyController = {
 
       // A listing needs a way to reach the owner (phone, WhatsApp or email on the profile).
       await assertCanList(authUser._id);
+      // At most entitlements.listingsPerDay new listings in 24 hours (admins exempt).
+      await assertListingQuota(authUser);
+
+      // The same owner reposting the same unit: warn first. Going ahead needs an
+      // explicit "this is a different unit" (allow_duplicate), which is remembered.
+      const allowDuplicate = propertyData.allow_duplicate === true || propertyData.allow_duplicate === "true";
+      delete propertyData.allow_duplicate;
+      const candidates = await ownDuplicateCandidates(authUser._id, propertyData);
+      if (candidates.length && !allowDuplicate) throw new DuplicateSuspectedError(candidates);
 
       // ✅ Create property
       const property = await PropertyService.createProperty(authUser, propertyData);
 
       logger.info("Property created successfully:", property._id);
+      if (candidates.length) await recordOwnerConfirmed(property._id, candidates.map((c) => c.id), authUser._id);
 
       // Alerts: write the event now (cheap, and the scheduler's safety net), match saved searches
       // after the response is sent.
@@ -82,11 +96,31 @@ const PropertyController = {
       if (error instanceof ContactRequiredError) {
         return res.status(422).json({ success: false, code: error.code, message: error.message });
       }
+      if (error instanceof DuplicateSuspectedError) {
+        return res.status(409).json({ success: false, code: error.code, message: error.message, candidates: error.candidates });
+      }
+      if (error instanceof ListingLimitError) {
+        return res.status(429).json({ success: false, code: error.code, message: error.message });
+      }
       logger.error("Error creating property:", error.message, error.stack);
       return res.status(400).json({
         success: false,
         message: error.message || "Failed to create property",
       });
+    }
+  },
+
+  /**
+   * POST /property/duplicate-check — the publish form asks, once location and price
+   * are in, whether the caller already has this listing. Own listings only.
+   */
+  async duplicateCheck(req: Request, res: Response) {
+    try {
+      const candidates = await ownDuplicateCandidates((req.currentUser as IUser)._id, req.body ?? {});
+      return res.status(200).json({ success: true, candidates });
+    } catch (error: any) {
+      logger.error("Duplicate check failed:", error.message);
+      return res.status(200).json({ success: true, candidates: [] }); // never block publishing on this check
     }
   },
 
@@ -418,6 +452,8 @@ const PropertyController = {
       if (isRelist(current, formData)) await assertCanList((req.currentUser as IUser)._id);
 
       const updatedProperty = await PropertyService.updateProperty(propertyId, propertyData);
+      // Price or location may have changed: new fingerprint, and the duplicate scan looks again.
+      await refreshFingerprint(propertyId).catch((err) => logger.error("Fingerprint refresh failed:", err));
       // logger.info("Property updated successfully:", updatedProperty);
       res.status(200).json(updatedProperty);
     } catch (error: any) {
@@ -533,6 +569,8 @@ const PropertyController = {
 
       // logger.info("Property image updated successfully:", {imageUrl});
       res.status(200).json({ success: true, image: imageUrl });
+      // A new photo can match another listing's: check after the response (the scan job is the safety net).
+      afterResponse(res, "duplicate scan", () => scanListing(property_id));
     } catch (error: any) {
       if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message });
       // logger.error("Error updating property image:", error.message);

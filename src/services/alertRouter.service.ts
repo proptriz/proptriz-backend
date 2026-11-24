@@ -45,6 +45,8 @@ export interface AlertRequest {
   imageUrl?: string;
   /** One alert per person per key. Defaults to `${type}:${propertyId}`. */
   dedupeKey?: string;
+  /** new_listing: the listing's fingerprint (stored, never shown). */
+  fingerprint?: string;
   /** 'digest' (default): daily digest as a fallback. 'now': its own email straight away. */
   email?: EmailMode;
   /** Custom template for email 'now'; the generic alert email is used otherwise. */
@@ -121,6 +123,7 @@ export async function routeAlert(request: AlertRequest, now: Date = new Date()):
     propertyId: request.propertyId,
     savedSearchId: request.savedSearchId,
     dedupeKey,
+    fingerprint: request.fingerprint,
   });
   if (!notification) return { status: 'duplicate' };
 

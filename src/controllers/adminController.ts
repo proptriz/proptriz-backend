@@ -7,6 +7,7 @@ import { isKnownJob, JobLockedError, runDueJobs, runJob } from "../services/jobs
 import { IUser } from "../types";
 import AppError from "../utils/errors";
 import * as sends from "../services/admin/adminSend.service";
+import * as flags from "../services/admin/listingFlags.service";
 import { geoOptions, parseGeo } from "../services/admin/geo.service";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -82,6 +83,10 @@ export const broadcast = handle("Broadcast", (req) => admin.broadcast(me(req), r
 export const previewSend = handle("Preview recipients", (req) => sends.previewRecipients(me(req), req.body));
 export const sendNotification = handle("Send", (req) => sends.sendToUsers(me(req), req.body));
 export const listSends = handle("Send history", (req) => sends.listSends(req.query));
+export const listFlags = handle("Review queue", (req) => flags.listFlags(req.query));
+export const hideDuplicate = handle("Hide duplicate", (req) => flags.hideNewer(me(req), String(req.params.id), req.body));
+export const keepDuplicate = handle("Keep both", (req) => flags.keepBoth(me(req), String(req.params.id), req.body));
+export const dismissFlag = handle("Dismiss flag", (req) => flags.dismissFlag(me(req), String(req.params.id), req.body));
 export const sendReport = handle("Delivery report", (req) => sends.sendReport(String(req.params.sendId)));
 
 export const runJobNow = handle("Run job", async (req, res) => {

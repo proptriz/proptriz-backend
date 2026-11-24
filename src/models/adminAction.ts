@@ -15,6 +15,9 @@ export const ADMIN_ACTIONS = [
   "notification.send",
   "notification.broadcast",
   "notification.send_batch",
+  "property.duplicate_hide",
+  "property.duplicate_keep",
+  "listing_flag.dismiss",
   "job.run",
 ] as const;
 export type AdminActionType = typeof ADMIN_ACTIONS[number];

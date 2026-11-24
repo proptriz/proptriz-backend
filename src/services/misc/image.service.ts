@@ -103,17 +103,23 @@ export async function deleteFromCloudinary(
   return { deleted: done.length, queued: failed.length };
 }
 
-export const uploadToCloudinary = async (
+/**
+ * Upload and also return Cloudinary's perceptual hash of the image (64-bit hex),
+ * used to spot the same photo on two listings. phash is null if Cloudinary did
+ * not return one (non-image upload); photo checks then simply skip that image.
+ */
+export const uploadImage = async (
   fileBuffer: Buffer,
   folder: string,
   publicId?: string
-): Promise<string> => {
+): Promise<{ url: string; phash: string | null }> => {
   const base64 = `data:image/jpeg;base64,${fileBuffer.toString("base64")}`;
   const result = await cloudinary.uploader.upload(base64, {
     folder,
     public_id: publicId,
     resource_type: "auto",
     overwrite: true,
+    phash: true,
   });
   logger.info(`Image uploaded to Cloudinary: ${result.public_id}`);
   // Pending until the caller saves it; an hour later the cleanup job deletes it.
@@ -122,8 +128,16 @@ export const uploadToCloudinary = async (
   } catch (err) {
     logger.error("[Images] Could not record the upload (it will not be cleaned up if unused):", err);
   }
-  return result.secure_url;
+  const phash = typeof (result as any).phash === "string" && /^[0-9a-f]{1,16}$/i.test((result as any).phash)
+    ? String((result as any).phash).toLowerCase() : null;
+  return { url: result.secure_url, phash };
 };
+
+export const uploadToCloudinary = async (
+  fileBuffer: Buffer,
+  folder: string,
+  publicId?: string
+): Promise<string> => (await uploadImage(fileBuffer, folder, publicId)).url;
 
 /** Call after the listing / review / profile that uses these images is saved. Never throws. */
 export async function markImagesAttached(urls: (string | null | undefined)[]): Promise<void> {
