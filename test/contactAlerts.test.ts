@@ -5,6 +5,11 @@ jest.mock('../src/services/listingMatcher.service', () => ({
   processListingEvent: jest.fn().mockResolvedValue({ status: 'done' }),
 }));
 jest.mock('../src/utils/extractProperty', () => ({ __esModule: true, default: jest.fn() }));
+// The owner has contact details; the contact rule itself is tested in ownerContact.test.ts.
+jest.mock('../src/services/ownerContact.service', () => ({
+  ...jest.requireActual('../src/services/ownerContact.service'),
+  assertCanList: jest.fn().mockResolvedValue(undefined),
+}));
 
 import express from 'express';
 import request from 'supertest';

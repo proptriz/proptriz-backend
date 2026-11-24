@@ -9,6 +9,8 @@ import { recordListingPublished, processListingEvent } from "../services/listing
 import { notifyListingEnquiry } from "../services/notification.service";
 import { toListingSummary } from "../services/listingSummary";
 import type { MatchTier, TierFilter } from "../postcode";
+import { assertCanList, ContactRequiredError, isRelist } from "../services/ownerContact.service";
+import Property from "../models/property";
 // import {populateUsertype} from "../../scripts/propMigrations"
 
 /** Turns a tier's Mongo filter back into the query params the client should send for the next page. */
@@ -58,6 +60,9 @@ const PropertyController = {
       //   facilitiesCount: parsedFacilities.length,
       // });
 
+      // A listing needs a way to reach the owner (phone, WhatsApp or email on the profile).
+      await assertCanList(authUser._id);
+
       // ✅ Create property
       const property = await PropertyService.createProperty(authUser, propertyData);
 
@@ -73,6 +78,9 @@ const PropertyController = {
         property,
       });
     } catch (error: any) {
+      if (error instanceof ContactRequiredError) {
+        return res.status(422).json({ success: false, code: error.code, message: error.message });
+      }
       logger.error("Error creating property:", error.message, error.stack);
       return res.status(400).json({
         success: false,
@@ -403,10 +411,17 @@ const PropertyController = {
         env_facilities: formData.env_facilities || [],
       };
 
+      // Relisting (making it available again, or a new expiry date) needs a way to reach the owner too.
+      const current = await Property.findById(propertyId).select("status expired_by").lean();
+      if (isRelist(current, formData)) await assertCanList((req.currentUser as IUser)._id);
+
       const updatedProperty = await PropertyService.updateProperty(propertyId, propertyData);
       // logger.info("Property updated successfully:", updatedProperty);
       res.status(200).json(updatedProperty);
     } catch (error: any) {
+      if (error instanceof ContactRequiredError) {
+        return res.status(422).json({ success: false, code: error.code, message: error.message });
+      }
       logger.error("Error updating property:", error.message);
       res.status(400).json({ success: false, message: error.message });
     }
