@@ -11,6 +11,9 @@ import * as flags from "../services/admin/listingFlags.service";
 import * as postcodeReview from "../services/admin/postcodeReview.service";
 import { getSupplyGaps } from "../services/admin/supplyGaps.service";
 import { geoOptions, parseGeo } from "../services/admin/geo.service";
+import * as ops from "../services/ops/opsWatch.service";
+import * as pipeline from "../services/admin/alertsPipeline.service";
+import { afterResponse } from "../utils/afterResponse";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
@@ -51,7 +54,16 @@ export const getGeoOptions = handle("Geography options", (req) => geoOptions(req
 export const getLeaderboards = handle("Leaderboards", (req) =>
   stats.getLeaderboards(Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? "10"), 10) || 10))));
 export const getNotificationStats = handle("Alert stats", (req) => stats.getNotificationStats(clampDays(req.query.days)));
-export const getSystemHealth = handle("System health", () => stats.getSystemHealth());
+export const getSystemHealth = handle("System health", async (_req, res) => {
+  // Fallback when the scheduler itself is down: loading this page runs the ops checks (at most every 15 min).
+  afterResponse(res, "ops check from the System page", () => ops.maybeRunFromSystemPage());
+  const [health, opsState] = await Promise.all([stats.getSystemHealth(), ops.listOpsState()]);
+  return { ...health, ops: opsState };
+});
+export const getOpsState = handle("Ops state", () => ops.listOpsState());
+export const muteOpsRule = handle("Mute rule", (req) => ops.muteRule(me(req), String(req.params.ruleKey)));
+export const getAlertsPipeline = handle("Alerts pipeline", (req) =>
+  pipeline.getAlertsPipeline(String(req.query.days) === "30" ? 30 : 7, new Date(), parseGeo(req.query)));
 
 // ─── Users ────────────────────────────────────────────────────────────────────
 

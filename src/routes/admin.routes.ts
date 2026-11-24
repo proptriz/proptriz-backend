@@ -23,6 +23,10 @@ adminRoutes.get("/stats/breakdowns", admin.getBreakdowns);
 adminRoutes.get("/stats/leaderboards", admin.getLeaderboards);    // ?limit=10
 adminRoutes.get("/stats/notifications", admin.getNotificationStats); // ?days=30
 adminRoutes.get("/system", admin.getSystemHealth);
+// Ops alerts (WP9): each rule's state, and muting one for 24 h (audited ops.mute).
+adminRoutes.get("/ops", admin.getOpsState);
+adminRoutes.post("/ops/:ruleKey/mute", admin.muteOpsRule);
+adminRoutes.get("/stats/alerts-pipeline", admin.getAlertsPipeline);    // ?days=7|30 &country=&region=&subregion=&area=
 // Geography filter (Country > State/Region > LGA/Subregion > District/area). Overview, time series
 // (properties, contacts), breakdowns, properties and users accept ?country=&region=&subregion=&area=.
 adminRoutes.get("/geo/options", admin.getGeoOptions);             // ?country=&region=&subregion= -> next level with counts
