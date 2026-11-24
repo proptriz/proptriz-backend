@@ -6,4 +6,4 @@ compatibility_date = "2025-01-01"
 API_BASE = "https://proptriz-backend-staging.vercel.app/api/v1"
 
 [triggers]
-crons = ["*/10 * * * *", "0 * * * *"]
+crons = ["*/5 * * * *"]

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import * as userSettingsService from '../services/userSettings.service';
 import logger from '../config/loggingConfig';
 import { IUser } from '../types';
+import AppError from '../utils/errors';
 
 export class UserSettingsController {
 
@@ -42,6 +43,12 @@ export class UserSettingsController {
   };
 
   private handleError(error: unknown, res: Response): void {
+    // Known problems (bad account type, email taken, ...) keep their status and
+    // message so the app can show it; anything else stays a plain 500.
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ error: error.message, message: error.message });
+      return;
+    }
     logger.error('UserSettingsController error:', { error });
     res.status(500).json({ error: 'Internal server error' });
   }

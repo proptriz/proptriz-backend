@@ -3,8 +3,9 @@ import logger from "../config/loggingConfig";
 import * as stats from "../services/admin/adminStats.service";
 import * as admin from "../services/admin/admin.service";
 import { AdminError } from "../services/admin/admin.service";
-import { isKnownJob, runJob } from "../services/jobs.service";
+import { isKnownJob, JobLockedError, runDueJobs, runJob } from "../services/jobs.service";
 import { IUser } from "../types";
+import { geoOptions, parseGeo } from "../services/admin/geo.service";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
@@ -25,17 +26,19 @@ const clampDays = (v: unknown, def = 30) => Math.min(365, Math.max(1, parseInt(S
 
 // ─── Stats ────────────────────────────────────────────────────────────────────
 
-export const getOverview = handle("Overview", () => stats.getOverview());
+export const getOverview = handle("Overview", (req) => stats.getOverview(new Date(), parseGeo(req.query)));
 
 export const getTimeseries = handle("Time series", async (req) => {
   const metric = String(req.query.metric ?? "users");
   if (!stats.SERIES_METRICS.includes(metric)) {
     throw new AdminError(`metric must be one of: ${stats.SERIES_METRICS.join(", ")}`);
   }
-  return stats.getTimeseries(metric, clampDays(req.query.days));
+  return stats.getTimeseries(metric, clampDays(req.query.days), new Date(), parseGeo(req.query));
 });
 
-export const getBreakdowns = handle("Breakdowns", () => stats.getBreakdowns());
+export const getBreakdowns = handle("Breakdowns", (req) => stats.getBreakdowns(parseGeo(req.query)));
+/** GET /admin/geo/options?country=&region=&subregion= : the next level down, with listing counts. */
+export const getGeoOptions = handle("Geography options", (req) => geoOptions(req.query));
 export const getLeaderboards = handle("Leaderboards", (req) =>
   stats.getLeaderboards(Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? "10"), 10) || 10))));
 export const getNotificationStats = handle("Alert stats", (req) => stats.getNotificationStats(clampDays(req.query.days)));
@@ -79,10 +82,23 @@ export const runJobNow = handle("Run job", async (req, res) => {
     await admin.recordJobRun(me(req), name, "ok");
     return result;
   } catch (err) {
+    if (err instanceof JobLockedError) {
+      await admin.recordJobRun(me(req), name, "locked");
+      throw new AdminError(`${name} is already running`, 409);
+    }
     await admin.recordJobRun(me(req), name, "failed");
     logger.error(`[Admin] Job ${name} failed:`, err);
     res.status(500).json({ name, status: "failed" });
   }
+});
+
+/** "Run all due now": same as the scheduler's tick, audited as job.run (target "tick"). */
+export const runAllDueNow = handle("Run due jobs", async (req) => {
+  const summary = await runDueJobs();
+  await admin.recordJobRun(me(req), "tick", summary.jobs.some((j) => j.status === "failed") ? "failed" : "ok", {
+    jobs: summary.jobs.map((j) => ({ name: j.name, status: j.status })),
+  });
+  return summary;
 });
 
 export const listAudit = handle("Audit log", (req) => admin.listAudit(req.query));

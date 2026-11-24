@@ -21,7 +21,8 @@ export type AdminActionType = typeof ADMIN_ACTIONS[number];
 export type AdminTargetType = "user" | "property" | "review" | "landmark" | "job" | "topic";
 
 export interface IAdminAction extends Document {
-  admin: Types.ObjectId;
+  /** Unset for actions the system takes on its own (admin_name "system"). */
+  admin?: Types.ObjectId;
   admin_name: string;
   action: AdminActionType;
   target_type: AdminTargetType;
@@ -32,7 +33,7 @@ export interface IAdminAction extends Document {
 
 const AdminActionSchema = new Schema<IAdminAction>(
   {
-    admin: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    admin: { type: Schema.Types.ObjectId, ref: "User" },
     admin_name: { type: String, required: true },
     action: { type: String, enum: ADMIN_ACTIONS, required: true },
     target_type: { type: String, required: true },

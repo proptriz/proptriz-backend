@@ -21,13 +21,21 @@ jest.mock('../src/services/admin/admin.service', () => {
     listUsers: jest.fn().mockResolvedValue({ items: [], total: 0 }),
     suspendUser: jest.fn().mockRejectedValue(new AdminError('You cannot suspend yourself')),
     setUserRole: jest.fn(),
+    recordJobRun: jest.fn(),
   };
 });
-jest.mock('../src/services/jobs.service', () => ({ isKnownJob: () => false, runJob: jest.fn() }));
+jest.mock('../src/services/jobs.service', () => ({
+  JobLockedError: class extends Error {},
+  isKnownJob: () => false,
+  runJob: jest.fn(),
+  runDueJobs: jest.fn().mockResolvedValue({ jobs: [{ name: 'send-held', status: 'ok' }, { name: 'daily-digest', status: 'failed' }] }),
+}));
 
 import adminRoutes from '../src/routes/admin.routes';
 import { decodeUserToken } from '../src/helpers/jwt';
 import { getOverview, getTimeseries } from '../src/services/admin/adminStats.service';
+import { runDueJobs } from '../src/services/jobs.service';
+import * as adminService from '../src/services/admin/admin.service';
 
 const app = express();
 app.use(express.json());
@@ -86,5 +94,25 @@ describe('admin routes', () => {
     as('admin');
     const res = await request(app).post('/admin/jobs/nope/run').set(auth);
     expect(res.status).toBe(404);
+  });
+});
+
+describe('run all due jobs now', () => {
+  const auth = { Authorization: 'Bearer t' };
+  it('is admin only', async () => {
+    as('user');
+    const res = await request(app).post('/admin/jobs/tick').set(auth);
+    expect(res.status).toBe(403);
+    expect(runDueJobs).not.toHaveBeenCalled();
+  });
+
+  it('runs the tick and audits it as job.run', async () => {
+    as('admin');
+    const res = await request(app).post('/admin/jobs/tick').set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body.jobs).toHaveLength(2);
+    expect(adminService.recordJobRun).toHaveBeenCalledWith(expect.anything(), 'tick', 'failed', {
+      jobs: [{ name: 'send-held', status: 'ok' }, { name: 'daily-digest', status: 'failed' }],
+    });
   });
 });

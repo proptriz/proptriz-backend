@@ -1,31 +1,25 @@
-// Proptriz alert scheduler: a Cloudflare Worker that calls the backend's job endpoints.
+// Proptriz scheduler: a Cloudflare Worker that calls the backend's tick endpoint.
 // Vercel Hobby cron only runs once a day, so this does the frequent runs for free.
 //
-// Triggers (see wrangler.toml):
-//   */10 * * * *  -> send-held     (push held back during quiet hours)
-//   0 * * * *     -> daily-digest  (emails at each person's local digest hour)
+// One trigger (see wrangler.toml): every 5 minutes -> POST /internal/jobs/tick.
+// The backend decides which jobs are due (each job's `everyMinutes`), runs the
+// most overdue first within its time budget, and locks each job in job_runs,
+// so a slow or doubled call never runs a job twice. New jobs need no change here.
 //
 // Secrets (wrangler secret put ...):  JOBS_SECRET
 // Vars (wrangler.toml):               API_BASE, e.g. https://api.proptriz.com/api/v1
 
-const JOB_BY_CRON = {
-  '*/10 * * * *': 'send-held',
-  '0 * * * *': 'daily-digest',
-};
-
-async function callJob(env, name) {
-  const res = await fetch(`${env.API_BASE}/internal/jobs/${name}`, {
+async function tick(env) {
+  const res = await fetch(`${env.API_BASE}/internal/jobs/tick`, {
     method: 'POST',
     headers: { 'x-job-secret': env.JOBS_SECRET },
   });
-  if (!res.ok) throw new Error(`${name} failed with ${res.status}`);
+  if (!res.ok) throw new Error(`tick failed with ${res.status}`);
   return res.status;
 }
 
 export default {
-  async scheduled(event, env, ctx) {
-    const name = JOB_BY_CRON[event.cron];
-    if (!name) return;
-    ctx.waitUntil(callJob(env, name));
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(tick(env));
   },
 };

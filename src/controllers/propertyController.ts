@@ -4,7 +4,14 @@ import logger from "../config/loggingConfig";
 import { IUser } from "../types";
 import runExtractProperty from "../utils/extractProperty";
 import { ladderFilters, placeLadderFilters } from "../postcode";
+import { afterResponse } from "../utils/afterResponse";
+import { recordListingPublished, processListingEvent } from "../services/listingMatcher.service";
+import { notifyListingEnquiry } from "../services/notification.service";
+import { toListingSummary } from "../services/listingSummary";
 import type { MatchTier, TierFilter } from "../postcode";
+import { assertCanList, ContactRequiredError, isRelist } from "../services/ownerContact.service";
+import { assertListingOwner, stripServerFields } from "../services/listingAccess";
+import AppError from "../utils/errors";
 // import {populateUsertype} from "../../scripts/propMigrations"
 
 /** Turns a tier's Mongo filter back into the query params the client should send for the next page. */
@@ -54,16 +61,27 @@ const PropertyController = {
       //   facilitiesCount: parsedFacilities.length,
       // });
 
+      // A listing needs a way to reach the owner (phone, WhatsApp or email on the profile).
+      await assertCanList(authUser._id);
+
       // ✅ Create property
       const property = await PropertyService.createProperty(authUser, propertyData);
 
       logger.info("Property created successfully:", property._id);
+
+      // Alerts: write the event now (cheap, and the scheduler's safety net), match saved searches
+      // after the response is sent.
+      const eventId = await recordListingPublished(String(property._id));
+      if (eventId) afterResponse(res, "new-listing alerts", () => processListingEvent(eventId));
 
       return res.status(201).json({
         success: true,
         property,
       });
     } catch (error: any) {
+      if (error instanceof ContactRequiredError) {
+        return res.status(422).json({ success: false, code: error.code, message: error.message });
+      }
       logger.error("Error creating property:", error.message, error.stack);
       return res.status(400).json({
         success: false,
@@ -369,7 +387,9 @@ const PropertyController = {
     try {
       // logger.info("Request to update property with ID:", req.params.pid, "Updates:", req.body);
       const propertyId = req.params.pid;
-      const formData = req.body;
+      // Only the owner may edit, and never ownership, ratings, images or server-worked-out fields.
+      const current = await assertListingOwner(propertyId, req.currentUser);
+      const formData = stripServerFields(req.body ?? {});
       // logger.info("property Data to update:", formData);
 
       // ✅ Parse structured JSON fields
@@ -394,10 +414,17 @@ const PropertyController = {
         env_facilities: formData.env_facilities || [],
       };
 
+      // Relisting (making it available again, or a new expiry date) needs a way to reach the owner too.
+      if (isRelist(current, formData)) await assertCanList((req.currentUser as IUser)._id);
+
       const updatedProperty = await PropertyService.updateProperty(propertyId, propertyData);
       // logger.info("Property updated successfully:", updatedProperty);
       res.status(200).json(updatedProperty);
     } catch (error: any) {
+      if (error instanceof ContactRequiredError) {
+        return res.status(422).json({ success: false, code: error.code, message: error.message });
+      }
+      if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message });
       logger.error("Error updating property:", error.message);
       res.status(400).json({ success: false, message: error.message });
     }
@@ -427,12 +454,23 @@ const PropertyController = {
       if (!["call", "email", "chat"].includes(channel)) {
         return res.status(400).json({ success: false, message: "channel must be call, email or chat" });
       }
-      const result = await PropertyService.recordContact(
+      const { postcode, owner, firstContact, listing } = await PropertyService.recordContact(
         req.params.pid,
         authUser,
         channel as "call" | "email" | "chat"
       );
-      return res.status(200).json({ success: true, ...result });
+
+      // Tell the agent once per enquirer, after the response. Only the postcode and owner flag go to the client.
+      if (firstContact && listing) {
+        afterResponse(res, "enquiry alert", () =>
+          notifyListingEnquiry(String(listing.user), listing.username, {
+            listing: toListingSummary(listing as any),
+            enquirerId: String(authUser._id),
+            enquirerName: authUser.display_name,
+          })
+        );
+      }
+      return res.status(200).json({ success: true, postcode, owner });
     } catch (error: any) {
       logger.error("Error recording property contact:", error.message);
       return res.status(400).json({ success: false, message: error.message });
@@ -483,6 +521,7 @@ const PropertyController = {
         // logger.error("No image file or property ID provided.");
         return res.status(400).json({ success: false, message: "No image file or property ID provided." });
       }
+      await assertListingOwner(property_id, req.currentUser);
       let imageUrl: string;
 
       if (image_index===undefined || image_index==="") {
@@ -495,6 +534,7 @@ const PropertyController = {
       // logger.info("Property image updated successfully:", {imageUrl});
       res.status(200).json({ success: true, image: imageUrl });
     } catch (error: any) {
+      if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message });
       // logger.error("Error updating property image:", error.message);
       res.status(400).json({ success: false, message: error.message });
     }
@@ -509,11 +549,13 @@ const PropertyController = {
         return res.status(400).json({ success: false, message: "No image URL or property ID provided." });
       }
 
+      await assertListingOwner(property_id, req.currentUser);
       const updatedProperty = await PropertyService.deletePropertyImage(property_id, image_url);
       // logger.info("Property image deleted successfully:", {updatedProperty});
 
       res.status(200).json({ success: true, property: updatedProperty });
     } catch (error: any) {
+      if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message });
       // logger.error("Error deleting property image:", error.message);
       res.status(400).json({ success: false, message: error.message });
     }

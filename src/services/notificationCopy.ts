@@ -56,6 +56,27 @@ interface AlertCopy {
     intro: string;
     cta: string;
   };
+  /** The listing has passed its expiry date and no longer shows in search. */
+  expired: {
+    pushTitle: string;
+    pushBody: (l: ListingSummary) => string;
+  };
+  /** Notices about an admin decision. Always sent (type "system"). */
+  moderation: {
+    statusName: Record<'available' | 'sold' | 'rented' | 'unavailable' | 'expired', string>;
+    hiddenTitle: string;
+    hiddenBody: (title: string) => string;
+    restoredTitle: string;
+    restoredBody: (title: string) => string;
+    statusTitle: string;
+    statusBody: (title: string, status: string) => string;
+    deletedTitle: string;
+    deletedBody: (title: string, reason?: string) => string;
+    suspendedTitle: string;
+    suspendedBody: (reason: string, contact?: string) => string;
+    reinstatedTitle: string;
+    reinstatedBody: (restored: number) => string;
+  };
   digest: {
     subject: (count: number) => string;
     heading: string;
@@ -115,6 +136,31 @@ const en: AlertCopy = {
     intro: 'Your account is ready. Search homes to rent or buy, save a search, and we will alert you when a matching property is listed.',
     cta: 'Start exploring',
   },
+  expired: {
+    pushTitle: 'Your listing has expired',
+    pushBody: (l) => `${l.title} no longer shows in search. Renew or edit it to list it again.`,
+  },
+  moderation: {
+    statusName: { available: 'available', sold: 'sold', rented: 'rented', unavailable: 'unavailable', expired: 'expired' },
+    hiddenTitle: 'Your listing was hidden',
+    hiddenBody: (title) => `Our team hid "${title}" from search. Edit it or contact support if you think this is a mistake.`,
+    restoredTitle: 'Your listing is visible again',
+    restoredBody: (title) => `Our team made "${title}" visible in search again.`,
+    statusTitle: 'Your listing was updated',
+    statusBody: (title, status) => `Our team marked "${title}" as ${status}.`,
+    deletedTitle: 'Your listing was removed',
+    deletedBody: (title, reason) => `Our team removed "${title}".${reason ? ` Reason: ${reason}` : ''}`,
+    suspendedTitle: 'Your account has been suspended',
+    suspendedBody: (reason, contact) =>
+      `Your Proptriz account was suspended. Reason: ${reason}${contact ? ` To appeal, email ${contact}.` : ''}`,
+    reinstatedTitle: 'Your account is active again',
+    reinstatedBody: (restored) =>
+      restored === 1
+        ? 'Your Proptriz account was reinstated and 1 listing is visible again.'
+        : restored > 1
+          ? `Your Proptriz account was reinstated and ${restored} listings are visible again.`
+          : 'Your Proptriz account was reinstated. You can sign in again.',
+  },
   digest: {
     subject: (count) => (count === 1 ? '1 new alert on Proptriz' : `${count} new alerts on Proptriz`),
     heading: 'Your Proptriz alerts',
@@ -172,6 +218,31 @@ const fr: AlertCopy = {
     intro: "Votre compte est prêt. Cherchez un logement à louer ou à acheter, enregistrez une recherche, et nous vous préviendrons dès qu'un bien correspondant sera publié.",
     cta: 'Commencer à explorer',
   },
+  expired: {
+    pushTitle: 'Votre annonce a expiré',
+    pushBody: (l) => `${l.title} n'apparaît plus dans les recherches. Renouvelez-la ou modifiez-la pour la republier.`,
+  },
+  moderation: {
+    statusName: { available: 'disponible', sold: 'vendue', rented: 'louée', unavailable: 'indisponible', expired: 'expirée' },
+    hiddenTitle: 'Votre annonce a été masquée',
+    hiddenBody: (title) => `Notre équipe a masqué « ${title} » des recherches. Modifiez-la ou contactez le support si vous pensez qu'il s'agit d'une erreur.`,
+    restoredTitle: 'Votre annonce est de nouveau visible',
+    restoredBody: (title) => `Notre équipe a rendu « ${title} » de nouveau visible dans les recherches.`,
+    statusTitle: 'Votre annonce a été mise à jour',
+    statusBody: (title, status) => `Notre équipe a marqué « ${title} » comme ${status}.`,
+    deletedTitle: 'Votre annonce a été supprimée',
+    deletedBody: (title, reason) => `Notre équipe a supprimé « ${title} ».${reason ? ` Motif : ${reason}` : ''}`,
+    suspendedTitle: 'Votre compte a été suspendu',
+    suspendedBody: (reason, contact) =>
+      `Votre compte Proptriz a été suspendu. Motif : ${reason}${contact ? ` Pour faire appel, écrivez à ${contact}.` : ''}`,
+    reinstatedTitle: 'Votre compte est de nouveau actif',
+    reinstatedBody: (restored) =>
+      restored === 1
+        ? 'Votre compte Proptriz a été rétabli et 1 annonce est de nouveau visible.'
+        : restored > 1
+          ? `Votre compte Proptriz a été rétabli et ${restored} annonces sont de nouveau visibles.`
+          : 'Votre compte Proptriz a été rétabli. Vous pouvez de nouveau vous connecter.',
+  },
   digest: {
     subject: (count) => (count === 1 ? '1 nouvelle alerte sur Proptriz' : `${count} nouvelles alertes sur Proptriz`),
     heading: 'Vos alertes Proptriz',
@@ -228,6 +299,31 @@ const sw: AlertCopy = {
     heading: 'Karibu Proptriz',
     intro: 'Akaunti yako iko tayari. Tafuta nyumba za kupanga au kununua, hifadhi utafutaji, nasi tutakuarifu mali inayolingana itakapotangazwa.',
     cta: 'Anza kugundua',
+  },
+  expired: {
+    pushTitle: 'Tangazo lako limeisha muda',
+    pushBody: (l) => `${l.title} halionekani tena kwenye utafutaji. Lihuishe au lihariri ili litangazwe tena.`,
+  },
+  moderation: {
+    statusName: { available: 'linapatikana', sold: 'limeuzwa', rented: 'limepangishwa', unavailable: 'halipatikani', expired: 'limeisha muda' },
+    hiddenTitle: 'Tangazo lako limefichwa',
+    hiddenBody: (title) => `Timu yetu imeficha "${title}" kwenye utafutaji. Lihariri au wasiliana na huduma kwa wateja ikiwa unadhani ni kosa.`,
+    restoredTitle: 'Tangazo lako linaonekana tena',
+    restoredBody: (title) => `Timu yetu imefanya "${title}" lionekane tena kwenye utafutaji.`,
+    statusTitle: 'Tangazo lako limesasishwa',
+    statusBody: (title, status) => `Timu yetu imeweka "${title}" kuwa ${status}.`,
+    deletedTitle: 'Tangazo lako limeondolewa',
+    deletedBody: (title, reason) => `Timu yetu imeondoa "${title}".${reason ? ` Sababu: ${reason}` : ''}`,
+    suspendedTitle: 'Akaunti yako imesimamishwa',
+    suspendedBody: (reason, contact) =>
+      `Akaunti yako ya Proptriz imesimamishwa. Sababu: ${reason}${contact ? ` Ili kukata rufaa, tuma barua pepe kwa ${contact}.` : ''}`,
+    reinstatedTitle: 'Akaunti yako inatumika tena',
+    reinstatedBody: (restored) =>
+      restored === 1
+        ? 'Akaunti yako ya Proptriz imerejeshwa na tangazo 1 linaonekana tena.'
+        : restored > 1
+          ? `Akaunti yako ya Proptriz imerejeshwa na matangazo ${restored} yanaonekana tena.`
+          : 'Akaunti yako ya Proptriz imerejeshwa. Unaweza kuingia tena.',
   },
   digest: {
     subject: (count) => (count === 1 ? 'Arifa 1 mpya kwenye Proptriz' : `Arifa ${count} mpya kwenye Proptriz`),

@@ -4,8 +4,9 @@ import User from "../models/user";
 import UserSettings, { UserSettingsType } from '../models/userSettings';
 import logger from '../config/loggingConfig';
 import AppError from '../utils/errors';
-import { deleteFromCloudinary, uploadToCloudinary } from './misc/image.service';
+import { deleteFromCloudinary, markImagesAttached, uploadToCloudinary } from './misc/image.service';
 import { IUser } from '../types';
+import { UserTypeEnum } from '../models/enums/UserType';
 
 export async function getUserSettings(userId: string): Promise<UserSettingsType | null> {
   try {
@@ -98,7 +99,7 @@ export async function addOrUpdateUserSettings(
 
   try {
     const user = await User.findById(userId);
-    if (!user) throw new Error("User not found");
+    if (!user) throw new AppError("User not found", 404);
 
     // 1️⃣ Upload image first (no DB lock held)
     if (file) {
@@ -126,10 +127,24 @@ export async function addOrUpdateUserSettings(
       user.avatar ||
       "";
 
-    const finalEmail =
+    if (payload.user_type !== undefined && payload.user_type !== "" &&
+        !(Object.values(UserTypeEnum) as string[]).includes(payload.user_type)) {
+      throw new AppError("Unknown account type", 400);
+    }
+
+    const typedEmail = payload.email !== undefined && payload.email !== "";
+    let finalEmail =
       payload.email !== undefined
         ? payload.email?.toLowerCase().trim() || null
         : existingSettings?.email || user.primary_email || null;
+
+    // The contact email is unique across settings. When it was only defaulted from
+    // the account (not typed), a clash with someone else's must not block saving:
+    // leave it empty instead. A typed one that clashes is a 409 below.
+    if (finalEmail && !typedEmail && finalEmail !== existingSettings?.email &&
+        await UserSettings.exists({ email: finalEmail, user: { $ne: user._id } })) {
+      finalEmail = null;
+    }
 
     const finalBrand =
       payload.brand !== undefined
@@ -143,7 +158,7 @@ export async function addOrUpdateUserSettings(
       updatedAt: new Date(),
     };
 
-    if (payload.user_type !== undefined)
+    if (payload.user_type)
       updateDoc.user_type = payload.user_type;
 
     if (payload.phone !== undefined)
@@ -163,6 +178,7 @@ export async function addOrUpdateUserSettings(
         new: true,
         upsert: true,
         setDefaultsOnInsert: true,
+        runValidators: true, // enum and max lengths apply to updates too
       }
     );
 
@@ -177,15 +193,22 @@ export async function addOrUpdateUserSettings(
       userUpdate.avatar = finalImage;
     }
 
-    if (finalEmail && user.primary_email !== finalEmail) {
-      userUpdate.primary_email = finalEmail;
+    // Only fill the account email when there is none: the contact email on the
+    // profile must not replace the registered one. primary_email is unique, and
+    // the settings are already saved, so a clash here is skipped, not an error.
+    if (finalEmail && !user.primary_email) {
+      const taken = await User.exists({ primary_email: finalEmail, _id: { $ne: user._id } });
+      if (!taken) userUpdate.primary_email = finalEmail;
     }
 
     await User.updateOne({ _id: user._id }, { $set: userUpdate });
 
-    // 6️⃣ Cleanup old image AFTER success
-    if (oldImageToDelete) {
-      await deleteFromCloudinary([oldImageToDelete]);
+    await markImagesAttached([newImageUrl]);
+
+    // 6️⃣ Cleanup old image AFTER success, unless it is still the account avatar
+    // (the first settings image is copied to user.avatar).
+    if (oldImageToDelete && oldImageToDelete !== user.avatar && oldImageToDelete !== finalImage) {
+      await deleteFromCloudinary([oldImageToDelete], "replaced");
     }
 
     return settings;
@@ -195,11 +218,14 @@ export async function addOrUpdateUserSettings(
     // Rollback newly uploaded image if DB failed
     logger.error('Error in addOrUpdateUserSettings', { userId, payload, error });
     if (newImageUrl) {
-      await deleteFromCloudinary([newImageUrl]);
+      await deleteFromCloudinary([newImageUrl], "save_failed");
     }
 
     if (error?.code === 11000) {
-      throw new Error("Email already in use");
+      throw new AppError("This email is already used by another account", 409);
+    }
+    if (error?.name === "ValidationError") {
+      throw new AppError(error.message, 400);
     }
 
     throw error;
