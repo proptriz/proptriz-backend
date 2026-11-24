@@ -4,6 +4,7 @@ import * as PropertyReviewService from "../services/propertyReview.service";
 import logger from "../config/loggingConfig";
 import { PropertyReviewType } from "../models/propertyReview";
 import { PropertyReplyReviewType } from "../models/propertyReplyReview";
+import AppError from "../utils/errors";
 
 // get review by ID
 export const getSingleReview = async (req: Request, res: Response) => {
@@ -66,6 +67,8 @@ export const addReview = async (req:Request, res:Response) => {
 
   } catch (error:any){
     logger.error("add review for property error: ", error)
+    // Known refusals (own listing, listing not found) keep their status and message.
+    if (error instanceof AppError) return res.status(error.statusCode).json({ message: error.message })
     return res.status(400).json({message: "error giving review to property"})
   }
 }

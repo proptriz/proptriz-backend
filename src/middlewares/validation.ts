@@ -16,6 +16,23 @@ export const handleValidationErrors = (
   next();
 };
 
+const INVALID_HANDLES = Symbol('invalid social handles');
+
+/** `{ "x": "@me" }` as an object or a JSON string -> a plain object of strings; anything else is invalid. */
+export function parseSocialHandles(value: unknown): Record<string, string> | typeof INVALID_HANDLES {
+  let v = value;
+  if (typeof v === 'string') {
+    try { v = JSON.parse(v); } catch { return INVALID_HANDLES; }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return INVALID_HANDLES;
+  const out: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (typeof x !== 'string' || k.length > 40 || x.length > 200) return INVALID_HANDLES;
+    if (x.trim()) out[k] = x.trim();
+  }
+  return out;
+}
+
 // Property validations
 export const propertyValidations = {
   create: [
@@ -101,15 +118,18 @@ export const propertyValidations = {
 // User Settings validations
 export const userSettingsValidations = {
   update: [
+    // The profile form sends every field, empty ones as "" (multipart form data),
+    // so an empty value means "not given / clear it", not a bad format.
+    // No normalizeEmail(): it rewrites addresses (drops dots in Gmail names).
     body('email')
-      .optional()
+      .optional({ values: 'falsy' })
       .trim()
       .isEmail()
       .withMessage('Invalid email format')
-      .normalizeEmail(),
-      
+      .toLowerCase(),
+
     body('phone')
-      .optional()
+      .optional({ values: 'falsy' })
       .trim()
       .matches(/^[\d\s\-\+\(\)]+$/)
       .withMessage('Invalid phone number format')
@@ -117,7 +137,7 @@ export const userSettingsValidations = {
       .withMessage('Phone must be 10-15 numbers'),
 
     body('whatsapp')
-      .optional()
+      .optional({ values: 'falsy' })
       .trim()
       .matches(/^[\d\s\-\+\(\)]+$/)
       .withMessage('Invalid whatsapp number format')
@@ -130,10 +150,12 @@ export const userSettingsValidations = {
       .isLength({ max: 100 })
       .withMessage('Brand name must be at most 100 characters'),
       
+    // Multipart bodies carry it as a JSON string; JSON bodies as an object.
     body('social_handles')
-      .optional()
-      .isObject()
-      .withMessage('Social handles must be an object'),
+      .optional({ values: 'falsy' })
+      .customSanitizer(parseSocialHandles)
+      .custom((v) => v !== INVALID_HANDLES)
+      .withMessage('Social handles must be an object of text values'),
 
     handleValidationErrors
     
