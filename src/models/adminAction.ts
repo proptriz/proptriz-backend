@@ -18,6 +18,8 @@ export const ADMIN_ACTIONS = [
   "property.duplicate_hide",
   "property.duplicate_keep",
   "listing_flag.dismiss",
+  "property.postcode_recheck",
+  "property.postcode_override",
   "job.run",
 ] as const;
 export type AdminActionType = typeof ADMIN_ACTIONS[number];

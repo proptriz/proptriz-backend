@@ -101,6 +101,7 @@ const propertySchema = new Schema<IProperty>(
       verified: { type: Boolean, default: false },
       building_use: { type: String },
       checked_at: { type: Date },                     // unset = never checked; the backfill retries
+      source: { type: String, enum: ["nipost", "admin"] }, // "admin": set by hand on the review page
     },
     // Administrative names for the pin (any country). Public. NG: region = state, subregion = LGA.
     place: {
