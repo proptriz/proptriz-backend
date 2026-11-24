@@ -10,7 +10,8 @@ import { notifyListingEnquiry } from "../services/notification.service";
 import { toListingSummary } from "../services/listingSummary";
 import type { MatchTier, TierFilter } from "../postcode";
 import { assertCanList, ContactRequiredError, isRelist } from "../services/ownerContact.service";
-import Property from "../models/property";
+import { assertListingOwner, stripServerFields } from "../services/listingAccess";
+import AppError from "../utils/errors";
 // import {populateUsertype} from "../../scripts/propMigrations"
 
 /** Turns a tier's Mongo filter back into the query params the client should send for the next page. */
@@ -386,7 +387,9 @@ const PropertyController = {
     try {
       // logger.info("Request to update property with ID:", req.params.pid, "Updates:", req.body);
       const propertyId = req.params.pid;
-      const formData = req.body;
+      // Only the owner may edit, and never ownership, ratings, images or server-worked-out fields.
+      const current = await assertListingOwner(propertyId, req.currentUser);
+      const formData = stripServerFields(req.body ?? {});
       // logger.info("property Data to update:", formData);
 
       // ✅ Parse structured JSON fields
@@ -412,7 +415,6 @@ const PropertyController = {
       };
 
       // Relisting (making it available again, or a new expiry date) needs a way to reach the owner too.
-      const current = await Property.findById(propertyId).select("status expired_by").lean();
       if (isRelist(current, formData)) await assertCanList((req.currentUser as IUser)._id);
 
       const updatedProperty = await PropertyService.updateProperty(propertyId, propertyData);
@@ -422,6 +424,7 @@ const PropertyController = {
       if (error instanceof ContactRequiredError) {
         return res.status(422).json({ success: false, code: error.code, message: error.message });
       }
+      if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message });
       logger.error("Error updating property:", error.message);
       res.status(400).json({ success: false, message: error.message });
     }
@@ -518,6 +521,7 @@ const PropertyController = {
         // logger.error("No image file or property ID provided.");
         return res.status(400).json({ success: false, message: "No image file or property ID provided." });
       }
+      await assertListingOwner(property_id, req.currentUser);
       let imageUrl: string;
 
       if (image_index===undefined || image_index==="") {
@@ -530,6 +534,7 @@ const PropertyController = {
       // logger.info("Property image updated successfully:", {imageUrl});
       res.status(200).json({ success: true, image: imageUrl });
     } catch (error: any) {
+      if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message });
       // logger.error("Error updating property image:", error.message);
       res.status(400).json({ success: false, message: error.message });
     }
@@ -544,11 +549,13 @@ const PropertyController = {
         return res.status(400).json({ success: false, message: "No image URL or property ID provided." });
       }
 
+      await assertListingOwner(property_id, req.currentUser);
       const updatedProperty = await PropertyService.deletePropertyImage(property_id, image_url);
       // logger.info("Property image deleted successfully:", {updatedProperty});
 
       res.status(200).json({ success: true, property: updatedProperty });
     } catch (error: any) {
+      if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message });
       // logger.error("Error deleting property image:", error.message);
       res.status(400).json({ success: false, message: error.message });
     }
