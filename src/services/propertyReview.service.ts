@@ -8,6 +8,7 @@ import { LeanWithId } from "../helpers/leanWithId";
 import { computeRatings } from "../helpers/computeReview";
 import UserSettings from "../models/userSettings";
 import Property from "../models/property";
+import AppError from "../utils/errors";
 import logger from "../config/loggingConfig";
 import paginateWithCursor from "../helpers/paginateWithCursor";
 
@@ -21,6 +22,18 @@ export async function addReview(
 ): Promise<PropertyReviewType> {
   let saved = false;
   try {    
+    // Check the listing first, so a refused review never uploads an image.
+    const property = await Property.findById(reviewData.property).select("user").exec();
+    if (!property) {
+      throw new AppError("Property not found", 404);
+    }
+
+    // ObjectIds are objects: compare their values, not the references
+    // (`===` was always false, so owners could rate their own listings).
+    if (property.user && String(property.user) === String(authUser._id)) {
+      throw new AppError("You can't rate your own property", 403);
+    }
+
     // Upload new image if file exist
     if (file) {
       // One id per upload: naming it after the person made each new review
@@ -31,16 +44,6 @@ export async function addReview(
         `${String(authUser._id)}-${Date.now().toString(36)}`
       );
       reviewData.image = url;
-    }
-
-    const property = await Property.findById(reviewData.property).exec();
-    if (!property) {
-      throw new Error("Property not found ")
-    }
-
-    if (property.user === authUser._id) {
-      // logger.warn("You can't rate your own property")
-      throw new Error("You can't rate your own property")
     }
 
     const newReview = new PropertyReview({
@@ -69,6 +72,7 @@ export async function addReview(
       await deleteFromCloudinary([reviewData.image], "save_failed");
     }
 
+    if (error instanceof AppError) throw error;
     throw new Error(`failed to add review for property: ${error.message}`);
   }
 };
