@@ -111,6 +111,7 @@ export interface IProperty extends BaseDocument {
   postcode?: PropertyPostcode; // NIPOST postcode (Nigeria only)
   place?: PropertyPlace; // state / LGA / area names for the pin (any country)
   status: string; // (available, sold, unavailable, rented)
+  hidden_by_suspension?: boolean; // hidden by an admin suspension of the owner
 };
 
   export interface IAgent extends Document { 

@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import PropertyReviewReply, { PropertyReplyReviewType } from "../models/propertyReplyReview";
 import PropertyReview, { PropertyReviewType } from "../models/propertyReview";
 import { IUser } from "../types";
-import { deleteFromCloudinary, uploadToCloudinary } from "./misc/image.service";
+import { deleteFromCloudinary, markImagesAttached, uploadToCloudinary } from "./misc/image.service";
 import { decodeCursor, encodeCursor } from "../helpers/cursor";
 import { LeanWithId } from "../helpers/leanWithId";
 import { computeRatings } from "../helpers/computeReview";
@@ -19,13 +19,16 @@ export async function addReview(
   reviewData:PropertyReviewType,
   file?: Express.Multer.File
 ): Promise<PropertyReviewType> {
+  let saved = false;
   try {    
     // Upload new image if file exist
     if (file) {
+      // One id per upload: naming it after the person made each new review
+      // image overwrite (and a failed save delete) their earlier one.
       const url = await uploadToCloudinary(
         file.buffer,
         `propTriz/review`,
-        `${authUser.display_name}`
+        `${String(authUser._id)}-${Date.now().toString(36)}`
       );
       reviewData.image = url;
     }
@@ -54,13 +57,16 @@ export async function addReview(
     if (!propertyReview._id) {
       throw new Error("Error adding new review")
     }
+    saved = true;
+    await markImagesAttached([propertyReview.image]);
 
     await computeRatings(reviewData.property.toString());
     return propertyReview;
     
   } catch (error: any) {
-    if (reviewData.image) {
-      await deleteFromCloudinary([reviewData.image]);
+    // Only when the review was not saved: after that the image is in use.
+    if (reviewData.image && !saved) {
+      await deleteFromCloudinary([reviewData.image], "save_failed");
     }
 
     throw new Error(`failed to add review for property: ${error.message}`);

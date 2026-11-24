@@ -15,6 +15,8 @@ import type { SavedSearchLocation } from '../models/savedSearch';
 const SEGMENT_KEYS = ['state', 'lga', 'district', 'area'] as const;
 
 const norm = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+/** How place names are compared everywhere (saved-search keys, admin geography filters). */
+export const normalizePlaceName = norm;
 
 /** The listing's postcode as the four area levels; unit is never used for matching. */
 interface ListingLike {

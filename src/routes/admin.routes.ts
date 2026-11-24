@@ -22,6 +22,9 @@ adminRoutes.get("/stats/breakdowns", admin.getBreakdowns);
 adminRoutes.get("/stats/leaderboards", admin.getLeaderboards);    // ?limit=10
 adminRoutes.get("/stats/notifications", admin.getNotificationStats); // ?days=30
 adminRoutes.get("/system", admin.getSystemHealth);
+// Geography filter (Country > State/Region > LGA/Subregion > District/area). Overview, time series
+// (properties, contacts), breakdowns, properties and users accept ?country=&region=&subregion=&area=.
+adminRoutes.get("/geo/options", admin.getGeoOptions);             // ?country=&region=&subregion= -> next level with counts
 
 // ── Users ────────────────────────────────────────────────────────────────────
 adminRoutes.get("/users", admin.listUsers);                       // ?q=&role=&status=&sort=last_login&page=&limit=
@@ -45,6 +48,7 @@ adminRoutes.delete("/landmarks/:id", admin.deleteLandmark);
 
 // ── Notifications, jobs, audit ──────────────────────────────────────────────
 adminRoutes.post("/notifications/broadcast", admin.broadcast);    // { title, body, path? }
+adminRoutes.post("/jobs/tick", admin.runAllDueNow);                // "Run all due now"
 adminRoutes.post("/jobs/:name/run", admin.runJobNow);
 adminRoutes.get("/audit", admin.listAudit);                       // ?action=&target_type=&target_id=
 

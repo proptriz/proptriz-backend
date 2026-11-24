@@ -1,0 +1,21 @@
+// src/config/plans.ts
+// What each plan allows. Everyone is on "free" for now; paid plans are not
+// built yet (the first paid feature is undecided), so this is only the hook.
+// `null` means "no limit" and keeps today's behaviour.
+
+export const PLANS = ['free'] as const;
+export type Plan = typeof PLANS[number];
+export const DEFAULT_PLAN: Plan = 'free';
+
+export interface Entitlements {
+  /** Saved searches a person can keep. People already above it keep theirs. */
+  savedSearches: number;
+  /** Live listings at once. Placeholder: not enforced yet. */
+  activeListings: number | null;
+  /** Featured listing slots. Placeholder: featuring does not exist yet. */
+  featuredSlots: number;
+}
+
+export const PLAN_TABLE: Record<Plan, Entitlements> = {
+  free: { savedSearches: 3, activeListings: null, featuredSlots: 0 },
+};

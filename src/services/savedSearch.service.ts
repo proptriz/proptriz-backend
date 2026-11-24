@@ -9,9 +9,9 @@ import { ListForEnum } from '../models/enums/ListForEnum';
 import { PropertyStatusEnum } from '../models/enums/PropertyStatusEnum';
 import { ladderFilters, placeLadderFilters } from '../postcode';
 import { searchFingerprint, searchLocationKey } from './locationKeys';
+import { entitlements } from './entitlements';
+import { DEFAULT_PIN_TIER, PIN_TIERS, PinTier, resolvePinArea } from './pinArea.service';
 
-/** Saved searches one person can keep. Keeps matching cheap and the inbox from flooding. */
-export const MAX_SAVED_SEARCHES = 10;
 const MAX_KEYWORDS = 5;
 const PREVIEW_CAP = 100;
 
@@ -20,6 +20,9 @@ export class SavedSearchValidationError extends Error {
 }
 export class SavedSearchLimitError extends Error {
   status = 409;
+  constructor(message: string, public limit: number) {
+    super(message);
+  }
 }
 export class SavedSearchNotFoundError extends Error {
   status = 404;
@@ -43,6 +46,11 @@ export interface SavedSearchInput {
   place_subregion?: unknown;
   place_area?: unknown;
   location_label?: unknown;
+  /** Map pin or "near me". Used once to find the area, then dropped: never stored. */
+  pin_lat?: unknown;
+  pin_lng?: unknown;
+  /** How wide the saved area is: area | district (default) | subregion | region. */
+  pin_tier?: unknown;
   frequency?: unknown;
   active?: unknown;
 }
@@ -81,12 +89,28 @@ function parseKeywords(value: unknown): string[] {
   return unique;
 }
 
+const hasPin = (input: SavedSearchInput) =>
+  [input.pin_lat, input.pin_lng, input.pin_tier].some((v) => v !== undefined && v !== null && v !== '');
+
+function parsePin(input: SavedSearchInput): { lat: number; lng: number; tier: PinTier } {
+  const lat = Number(input.pin_lat);
+  const lng = Number(input.pin_lng);
+  if (input.pin_lat === undefined || input.pin_lng === undefined || input.pin_lat === '' || input.pin_lng === ''
+    || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return fail('A map pin needs a valid pin_lat and pin_lng');
+  }
+  const rawTier = text(input.pin_tier);
+  if (rawTier && !PIN_TIERS.includes(rawTier as PinTier)) return fail('pin_tier must be area, district, subregion or region');
+  return { lat, lng, tier: (rawTier as PinTier) ?? DEFAULT_PIN_TIER };
+}
+
 function parseLocation(input: SavedSearchInput): SavedSearchLocation | undefined {
   const postcode = text(input.postcode);
   const country = text(input.place_country);
   const label = text(input.location_label)?.slice(0, 120);
 
   if (postcode && country) return fail('Choose a postcode or a place, not both');
+  if (hasPin(input) && (postcode || country)) return fail('Choose one location: a postcode, a place or a map pin');
 
   if (postcode) {
     if (!ladderFilters(postcode).length) return fail('Invalid postcode or prefix');
@@ -104,6 +128,19 @@ function parseLocation(input: SavedSearchInput): SavedSearchLocation | undefined
     return { kind: 'place', place, label };
   }
   return undefined;
+}
+
+/**
+ * Like parseCriteria, but also turns a map pin into the area it falls in.
+ * The coordinates go no further than this function. Throws PinResolveError (422)
+ * when the pin cannot be placed, so nothing is saved.
+ */
+export async function resolveCriteria(input: SavedSearchInput): Promise<Criteria> {
+  const criteria = parseCriteria(input);
+  if (!hasPin(input)) return criteria;
+  const pin = parsePin(input);
+  const { location } = await resolvePinArea(pin.lat, pin.lng, pin.tier);
+  return { ...criteria, location };
 }
 
 /** Reads and validates the search criteria; throws SavedSearchValidationError when wrong. */
@@ -171,6 +208,7 @@ export function toSavedSearchDTO(doc: ISavedSearch | any) {
           postcode: doc.location.postcode ?? null,
           place: doc.location.place?.country ? { ...doc.location.place } : null,
           label: doc.location.label ?? null,
+          tier: doc.location.tier ?? null,
         }
       : null,
     frequency: doc.frequency,
@@ -186,15 +224,27 @@ export async function listSavedSearches(userId: string) {
   return docs.map(toSavedSearchDTO);
 }
 
-export async function createSavedSearch(userId: string, input: SavedSearchInput) {
-  const criteria = parseCriteria(input);
+/**
+ * Save a search. `limit` is the person's own allowance (see entitlements.ts).
+ * People who saved more before the limit came in keep every search and can
+ * still pause and edit them, but cannot add one until they are under it.
+ */
+export async function createSavedSearch(
+  userId: string,
+  input: SavedSearchInput,
+  limit: number = entitlements().savedSearches,
+) {
+  // Cheap checks first, so a person at the limit never triggers a pin lookup.
+  parseCriteria(input);
+  if (hasPin(input)) parsePin(input);
+  const user = new Types.ObjectId(userId);
+  if ((await SavedSearch.countDocuments({ user })) >= limit) {
+    throw new SavedSearchLimitError(`You can save up to ${limit} searches. Delete one to add another.`, limit);
+  }
+
+  const criteria = await resolveCriteria(input);
   const frequency = parseFrequency(input.frequency) ?? 'instant';
   const name = parseName(input.name) ?? defaultSearchName(criteria);
-  const user = new Types.ObjectId(userId);
-
-  if ((await SavedSearch.countDocuments({ user })) >= MAX_SAVED_SEARCHES) {
-    throw new SavedSearchLimitError(`You can save up to ${MAX_SAVED_SEARCHES} searches. Delete one to add another.`);
-  }
 
   try {
     const doc = await SavedSearch.create({
@@ -239,9 +289,10 @@ export async function updateSavedSearch(userId: string, searchId: string, input:
   const criteriaKeys: (keyof SavedSearchInput)[] = [
     'listed_for', 'category', 'min_price', 'max_price', 'keywords',
     'postcode', 'place_country', 'place_region', 'place_subregion', 'place_area', 'location_label',
+    'pin_lat', 'pin_lng', 'pin_tier',
   ];
   if (criteriaKeys.some((k) => input[k] !== undefined)) {
-    const criteria = parseCriteria(input);
+    const criteria = await resolveCriteria(input);
     existing.listedFor = criteria.listedFor;
     existing.category = criteria.category;
     existing.minPrice = criteria.minPrice;
@@ -298,9 +349,22 @@ export function listingFilterFor(c: Criteria, now: Date = new Date()): Record<st
   return { $and: and };
 }
 
-/** How many live listings a search matches right now, counted up to a cap. */
-export async function previewMatchCount(input: SavedSearchInput): Promise<{ count: number; capped: boolean }> {
-  const criteria = parseCriteria(input);
+/**
+ * How many live listings a search matches right now, counted up to a cap.
+ * For a pin, also says which area it would be saved as ("Saved as: Lekki, Eti-Osa").
+ */
+export async function previewMatchCount(input: SavedSearchInput): Promise<{
+  count: number;
+  capped: boolean;
+  location?: { label: string | null; tier: string | null };
+}> {
+  const criteria = await resolveCriteria(input);
   const count = await Property.countDocuments(listingFilterFor(criteria), { limit: PREVIEW_CAP });
-  return { count, capped: count >= PREVIEW_CAP };
+  const out: { count: number; capped: boolean; location?: { label: string | null; tier: string | null } } = {
+    count, capped: count >= PREVIEW_CAP,
+  };
+  if (hasPin(input) && criteria.location) {
+    out.location = { label: criteria.location.label ?? null, tier: criteria.location.tier ?? null };
+  }
+  return out;
 }
