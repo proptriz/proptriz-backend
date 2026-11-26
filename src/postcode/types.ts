@@ -18,6 +18,7 @@ export interface PropertyPostcode {
   verified: boolean;
   building_use?: string;
   checked_at?: Date; // unset = never checked (or NIPOST was down), so the backfill retries
+  source?: "nipost" | "admin"; // "admin": set by hand on the admin review page (counts as verified)
 }
 
 /** Administrative names for a pin, stored under Property.place (public, any country). */

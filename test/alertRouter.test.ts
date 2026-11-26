@@ -29,7 +29,9 @@ const baseSettings = {
   emailEnabled: false, email: null as string | null, whatsappEnabled: false, whatsappNumber: null,
   pushEnabled: false, timezone: 'Africa/Lagos', language: 'en' as const,
   quietHours: { enabled: true, start: '21:00', end: '07:00' }, digestHour: 8,
-  types: { new_listing: true, listing_change: true, enquiry: true, expiring: true, review: true, agent_report: true, demand: true },
+  types: { new_listing: true, listing_change: true, enquiry: true, expiring: true, review: true, agent_report: true, demand: true, announcement: true },
+  announcementPush: false,
+  announcementEmail: false,
   updatedAt: new Date(),
 };
 const settings = (over: Partial<typeof baseSettings> = {}) => ({ ...baseSettings, ...over });
@@ -272,5 +274,38 @@ describe('sendDailyDigests', () => {
     (emailDigest as jest.Mock).mockRejectedValueOnce(new Error('SMTP down'));
     expect(await sendDailyDigests(EIGHT_LAGOS)).toMatchObject({ sent: 0, failed: 1 });
     expect(mocked.setEmailResult).not.toHaveBeenCalled();
+  });
+});
+
+describe('announcements (WP6): inbox for everyone, push and email only when opted in', () => {
+  const ann = (over = {}) => request({ type: 'announcement' as const, propertyId: undefined, dedupeKey: 'admin:s1', email: 'now', ...over });
+  const reachable = { pushEnabled: true, emailEnabled: true, email: 'ada@example.com' };
+
+  it('without opt-in: inbox row only, push off, no email', async () => {
+    mocked.loadSettings.mockResolvedValue(settings(reachable) as any);
+    const r = await routeAlert(ann(), NOON);
+    expect(r).toMatchObject({ status: 'created', push: 'off', email: 'none' });
+    expect(sendToTokens).not.toHaveBeenCalled();
+    expect(emailSingleAlert).not.toHaveBeenCalled();
+  });
+
+  it('with opt-in: push and email go out, and quiet hours still apply', async () => {
+    mocked.loadSettings.mockResolvedValue(settings({ ...reachable, announcementPush: true, announcementEmail: true } as any) as any);
+    expect(await routeAlert(ann(), NOON)).toMatchObject({ push: 'sent', email: 'sent' });
+    (sendToTokens as jest.Mock).mockClear();
+    const night = await routeAlert(ann({ immediate: true }), NIGHT);
+    expect(night.push).toBe('held');
+    expect(sendToTokens).not.toHaveBeenCalled();
+  });
+
+  it('switched off: nothing at all', async () => {
+    mocked.loadSettings.mockResolvedValue(settings({ ...reachable, types: { ...baseSettings.types, announcement: false } } as any) as any);
+    expect(await routeAlert(ann(), NOON)).toEqual({ status: 'disabled' });
+    expect(mocked.insertNotification).not.toHaveBeenCalled();
+  });
+
+  it('a system message ignores the announcement settings, as before', async () => {
+    mocked.loadSettings.mockResolvedValue(settings({ ...reachable, types: { ...baseSettings.types, announcement: false } } as any) as any);
+    expect(await routeAlert(ann({ type: 'system' as const }), NOON)).toMatchObject({ status: 'created', push: 'sent', email: 'sent' });
   });
 });

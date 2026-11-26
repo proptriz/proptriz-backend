@@ -15,6 +15,10 @@ import { processPendingEvents } from './listingMatcher.service';
 import { sendExpiryWarnings } from './expiryWarnings.service';
 import { runImageCleanup } from './imageCleanup.service';
 import { expireStaleProperties, SYSTEM_ACTOR } from './admin/admin.service';
+import { runPendingSends } from './admin/adminSend.service';
+import { runDuplicateScan } from './duplicates/duplicates.service';
+import { runPriceStats } from './review/priceStats.service';
+import { runOpsWatch } from './ops/opsWatch.service';
 
 interface JobDefinition {
   run: (now: Date) => Promise<Record<string, unknown>>;
@@ -48,6 +52,26 @@ export const JOBS: Record<string, JobDefinition> = {
     run: (now) => expireStaleProperties(SYSTEM_ACTOR, 200, now),
     everyMinutes: 60,
     description: 'Marks listings past their expiry date as expired and tells the owners',
+  },
+  'admin-sends': {
+    run: (now) => runPendingSends(now),
+    everyMinutes: 5,
+    description: 'Finishes admin messages to many people that the request could not complete',
+  },
+  'duplicate-scan': {
+    run: (now) => runDuplicateScan(now),
+    everyMinutes: 15,
+    description: 'Looks for possible duplicate listings (photos, location, price) and flags them for review',
+  },
+  'price-stats': {
+    run: (now) => runPriceStats(now),
+    everyMinutes: 1440,
+    description: 'Typical prices per area; flags price outliers and address mismatches for review',
+  },
+  'ops-watch': {
+    run: (now) => runOpsWatch(now),
+    everyMinutes: 15,
+    description: 'Checks for broken jobs, failing push or NIPOST, alert backlogs and unusual activity; alerts admins',
   },
   'image-cleanup': {
     run: (now) => runImageCleanup(now),

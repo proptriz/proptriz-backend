@@ -14,5 +14,6 @@ const isPlan = (value: unknown): value is Plan =>
 /** The limits for a user. Unknown or missing plans get the free plan. */
 export function entitlements(user?: EntitledUser | null): Entitlements {
   const plan = isPlan(user?.plan) ? user!.plan as Plan : DEFAULT_PLAN;
-  return { ...PLAN_TABLE[plan] };
+  const p = PLAN_TABLE[plan];
+  return { ...p, adminSend: { ...p.adminSend } };
 }
