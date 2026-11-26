@@ -29,6 +29,8 @@ function evalExpr(expr: any, row: Row): any {
   if ('$toLower' in expr) return String(evalExpr(expr.$toLower, row) ?? '').toLowerCase();
   if ('$toUpper' in expr) return String(evalExpr(expr.$toUpper, row) ?? '').toUpperCase();
   if ('$trim' in expr) return String(evalExpr(expr.$trim.input, row) ?? '').trim();
+  if ('$eq' in expr) { const [a, b] = expr.$eq; return evalExpr(a, row) === evalExpr(b, row); }
+  if ('$cond' in expr) { const [c, t, f] = expr.$cond; return evalExpr(c, row) ? evalExpr(t, row) : evalExpr(f, row); }
   if ('$ifNull' in expr) { const [a, b] = expr.$ifNull; const v = evalExpr(a, row); return v == null ? evalExpr(b, row) : v; }
   if ('$dateToString' in expr) return new Date(evalExpr(expr.$dateToString.date, row)).toISOString().slice(0, 10);
   return Object.fromEntries(Object.entries(expr).map(([k, v]) => [k, evalExpr(v, row)]));

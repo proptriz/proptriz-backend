@@ -20,6 +20,7 @@ export const ADMIN_ACTIONS = [
   "listing_flag.dismiss",
   "property.postcode_recheck",
   "property.postcode_override",
+  "ops.mute",
   "job.run",
 ] as const;
 export type AdminActionType = typeof ADMIN_ACTIONS[number];

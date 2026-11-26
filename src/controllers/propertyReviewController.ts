@@ -5,6 +5,8 @@ import logger from "../config/loggingConfig";
 import { PropertyReviewType } from "../models/propertyReview";
 import { PropertyReplyReviewType } from "../models/propertyReplyReview";
 import AppError from "../utils/errors";
+import { afterResponse } from "../utils/afterResponse";
+import { notifyOneStarReview } from "../services/ops/opsWatch.service";
 
 // get review by ID
 export const getSingleReview = async (req: Request, res: Response) => {
@@ -62,7 +64,9 @@ export const addReview = async (req:Request, res:Response) => {
 
     const result = await PropertyReviewService.addReview(currentUser, reviewData, file)
     logger.info("review data:", {result});
-    
+
+    // A 1-star review alerts the admins, after the response; it never blocks or fails the review.
+    afterResponse(res, "1-star review alert", () => notifyOneStarReview(result as any));
     return res.status(200).json(result)
 
   } catch (error:any){

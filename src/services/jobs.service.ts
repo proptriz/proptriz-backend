@@ -18,6 +18,7 @@ import { expireStaleProperties, SYSTEM_ACTOR } from './admin/admin.service';
 import { runPendingSends } from './admin/adminSend.service';
 import { runDuplicateScan } from './duplicates/duplicates.service';
 import { runPriceStats } from './review/priceStats.service';
+import { runOpsWatch } from './ops/opsWatch.service';
 
 interface JobDefinition {
   run: (now: Date) => Promise<Record<string, unknown>>;
@@ -66,6 +67,11 @@ export const JOBS: Record<string, JobDefinition> = {
     run: (now) => runPriceStats(now),
     everyMinutes: 1440,
     description: 'Typical prices per area; flags price outliers and address mismatches for review',
+  },
+  'ops-watch': {
+    run: (now) => runOpsWatch(now),
+    everyMinutes: 15,
+    description: 'Checks for broken jobs, failing push or NIPOST, alert backlogs and unusual activity; alerts admins',
   },
   'image-cleanup': {
     run: (now) => runImageCleanup(now),
