@@ -48,6 +48,11 @@ function group(rows: Row[], spec: Row): Row[] {
       if (op === '$sum') g[field] = (g[field] ?? 0) + (typeof v === 'number' ? v : 0);
       else if (op === '$first') { if (!(field in g)) g[field] = v ?? null; }
       else if (op === '$max') { if (v != null && (g[field] == null || v > g[field])) g[field] = v; else g[field] ??= null; }
+      else if (op === '$push') { (g[field] ??= []).push(v ?? null); }
+      else if (op === '$addToSet') {
+        g[field] ??= [];
+        if (!g[field].some((x: any) => String(x) === String(v))) g[field].push(v);
+      }
       else if (op === '$avg') { g[`__n_${field}`] = (g[`__n_${field}`] ?? 0) + 1; g[`__s_${field}`] = (g[`__s_${field}`] ?? 0) + v; g[field] = g[`__s_${field}`] / g[`__n_${field}`]; }
       else throw new Error(`memoryModel: accumulator ${op} not supported`);
     }

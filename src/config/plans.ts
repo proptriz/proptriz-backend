@@ -18,6 +18,8 @@ export interface Entitlements {
   adminSend: { perMessage: number; perDay: number; confirmAbove: number };
   /** New listings one person may publish in 24 hours (admins are exempt). */
   listingsPerDay: number;
+  /** Admin postcode rechecks per day, across all admins (each can cost a NIPOST lookup). */
+  postcodeRechecksPerDay: number;
 }
 
 export const PLAN_TABLE: Record<Plan, Entitlements> = {
@@ -27,5 +29,6 @@ export const PLAN_TABLE: Record<Plan, Entitlements> = {
     featuredSlots: 0,
     adminSend: { perMessage: 500, perDay: 2000, confirmAbove: 50 },
     listingsPerDay: 10,
+    postcodeRechecksPerDay: 200,
   },
 };

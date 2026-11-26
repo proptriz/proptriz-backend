@@ -8,6 +8,8 @@ import { IUser } from "../types";
 import AppError from "../utils/errors";
 import * as sends from "../services/admin/adminSend.service";
 import * as flags from "../services/admin/listingFlags.service";
+import * as postcodeReview from "../services/admin/postcodeReview.service";
+import { getSupplyGaps } from "../services/admin/supplyGaps.service";
 import { geoOptions, parseGeo } from "../services/admin/geo.service";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -83,6 +85,12 @@ export const broadcast = handle("Broadcast", (req) => admin.broadcast(me(req), r
 export const previewSend = handle("Preview recipients", (req) => sends.previewRecipients(me(req), req.body));
 export const sendNotification = handle("Send", (req) => sends.sendToUsers(me(req), req.body));
 export const listSends = handle("Send history", (req) => sends.listSends(req.query));
+export const postcodeReviewList = handle("Postcode review", (req) => postcodeReview.listPostcodeReview(req.query));
+export const postcodeRecheck = handle("Postcode recheck", (req) => postcodeReview.recheckPostcode(me(req), String(req.params.id)));
+export const postcodeRecheckMany = handle("Postcode recheck", (req) => postcodeReview.recheckMany(me(req), req.body?.ids));
+export const postcodeOverride = handle("Postcode override", (req) => postcodeReview.overridePostcode(me(req), String(req.params.id), req.body?.code));
+export const postcodeRecheckBudget = handle("Recheck budget", (req) => postcodeReview.recheckBudget(me(req)));
+export const supplyGaps = handle("Supply gaps", () => getSupplyGaps());
 export const listFlags = handle("Review queue", (req) => flags.listFlags(req.query));
 export const hideDuplicate = handle("Hide duplicate", (req) => flags.hideNewer(me(req), String(req.params.id), req.body));
 export const keepDuplicate = handle("Keep both", (req) => flags.keepBoth(me(req), String(req.params.id), req.body));

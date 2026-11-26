@@ -3,6 +3,7 @@
 import { Router } from "express";
 import { requireAdmin, verifyToken } from "../middlewares/verifyToken";
 import * as admin from "../controllers/adminController";
+import { rateLimit } from "../middlewares/rateLimit";
 
 const adminRoutes = Router();
 
@@ -41,6 +42,13 @@ adminRoutes.delete("/properties/:id", admin.deleteProperty);      // { reason? }
 adminRoutes.post("/properties/expire-stale", admin.expireStale);
 
 // ── Review queue (possible duplicates; postcode/mismatch/price flags later) ──
+// Postcode review (Nigerian listings): live reasons, recheck from the pin, override by hand.
+adminRoutes.get("/postcode/review", admin.postcodeReviewList);            // ?reason=unverified|low_confidence|not_found|never_checked&region=&subregion=&district=&q=&page=
+adminRoutes.get("/postcode/recheck-budget", admin.postcodeRecheckBudget);
+adminRoutes.post("/properties/postcode/recheck", rateLimit(10), admin.postcodeRecheckMany); // { ids: [...] } up to 25
+adminRoutes.post("/properties/:id/postcode/recheck", rateLimit(30), admin.postcodeRecheck);
+adminRoutes.patch("/properties/:id/postcode", admin.postcodeOverride);    // { code }
+adminRoutes.get("/stats/supply-gaps", admin.supplyGaps);
 adminRoutes.get("/listing-flags", admin.listFlags);                 // ?kind=duplicate&status=open&page=
 adminRoutes.post("/listing-flags/:id/hide", admin.hideDuplicate);   // { reason? } hides the newer listing
 adminRoutes.post("/listing-flags/:id/keep", admin.keepDuplicate);   // { note? } keeps both, never flagged again
