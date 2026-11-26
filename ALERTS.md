@@ -61,7 +61,7 @@ One pipeline: listing published/edited -> write a small event row -> match the l
 0. Make the branch safe (done). 1. Foundation (done). 2. Saved searches + new-listing alerts + contact and expiry alerts (written, pending push). 3. Listing-change alerts. 4. Agent stats (shown, visits, contacts, saves; weekly report). 5. Demand insight for agents (counts only, groups of 3+). 6. Mobile readiness (association files, app tokens). 7. WhatsApp (in progress separately).
 First release = phases 0 to 2.
 
-## Constraints
+## Constraints 
 - Pilot stage, no revenue: stay on free tiers; WhatsApp is paid per message.
 - Android and iOS apps (React Native, Expo) are planned: keep tokens platform-neutral, put a https://proptriz.com link in every alert, one Firebase project for all platforms.
 - All user-facing strings in English, French and Swahili.
