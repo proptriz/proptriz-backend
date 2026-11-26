@@ -40,6 +40,12 @@ adminRoutes.patch("/properties/:id/status", admin.setPropertyStatus); // { statu
 adminRoutes.delete("/properties/:id", admin.deleteProperty);      // { reason? }
 adminRoutes.post("/properties/expire-stale", admin.expireStale);
 
+// ── Review queue (possible duplicates; postcode/mismatch/price flags later) ──
+adminRoutes.get("/listing-flags", admin.listFlags);                 // ?kind=duplicate&status=open&page=
+adminRoutes.post("/listing-flags/:id/hide", admin.hideDuplicate);   // { reason? } hides the newer listing
+adminRoutes.post("/listing-flags/:id/keep", admin.keepDuplicate);   // { note? } keeps both, never flagged again
+adminRoutes.post("/listing-flags/:id/dismiss", admin.dismissFlag);  // { note? } non-duplicate kinds
+
 // ── Reviews & landmarks ─────────────────────────────────────────────────────
 adminRoutes.get("/reviews", admin.listReviews);                   // ?q=&maxRating=&property=&sender=
 adminRoutes.delete("/reviews/:id", admin.deleteReview);           // { reason? }

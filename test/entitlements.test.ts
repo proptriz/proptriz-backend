@@ -18,6 +18,7 @@ describe('entitlements', () => {
     expect(entitlements()).toEqual({
       savedSearches: 3, activeListings: null, featuredSlots: 0,
       adminSend: { perMessage: 500, perDay: 2000, confirmAbove: 50 },
+      listingsPerDay: 10,
     });
   });
 

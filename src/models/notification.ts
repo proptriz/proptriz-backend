@@ -49,6 +49,8 @@ export interface INotification extends Document {
   savedSearch?: Types.ObjectId;
   /** One alert per person per key; a second insert with the same key is dropped. */
   dedupeKey: string;
+  /** new_listing alerts: the listing's fingerprint, so a near-copy is not alerted again within 14 days. */
+  fingerprint?: string;
   push: { status: PushStatus; at?: Date; holdUntil?: Date; error?: string };
   email: { status: EmailStatus; at?: Date; error?: string };
   readAt?: Date;
@@ -71,6 +73,7 @@ const NotificationSchema = new Schema<INotification>(
     property: { type: Schema.Types.ObjectId, ref: 'Property' },
     savedSearch: { type: Schema.Types.ObjectId },
     dedupeKey: { type: String, required: true, maxlength: 200 },
+    fingerprint: { type: String, select: false },
     push: {
       status: { type: String, required: true, default: 'off' },
       at: Date,
@@ -105,6 +108,8 @@ NotificationSchema.index(
   { 'email.status': 1, user: 1 },
   { partialFilterExpression: { 'email.status': { $in: ['pending', 'after_24h'] } } }
 );
+// "Already alerted about a near-copy?" (new_listing only).
+NotificationSchema.index({ user: 1, fingerprint: 1, createdAt: -1 }, { name: 'user_fingerprint_idx', sparse: true });
 // Delivery report for an admin send (all rows share the key "admin:<sendId>").
 NotificationSchema.index({ dedupeKey: 1 }, { name: 'dedupe_key_report_idx' });
 // Daily cap: instant pushes sent to one person today.

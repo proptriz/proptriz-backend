@@ -9,6 +9,14 @@ jest.mock('../src/services/property.service', () => ({
     updatePropertyImage: jest.fn(), deletePropertyImage: jest.fn(),
   },
 }));
+jest.mock('../src/services/duplicates/duplicates.service', () => ({
+  ...jest.requireActual('../src/services/duplicates/duplicates.service'),
+  assertListingQuota: jest.fn().mockResolvedValue(undefined),
+  ownDuplicateCandidates: jest.fn().mockResolvedValue([]),
+  recordOwnerConfirmed: jest.fn(),
+  refreshFingerprint: jest.fn().mockResolvedValue(null),
+  scanListing: jest.fn().mockResolvedValue(0),
+}));
 jest.mock('../src/services/listingMatcher.service', () => ({ recordListingPublished: jest.fn(async () => null), processListingEvent: jest.fn() }));
 
 import UserSettings from '../src/models/userSettings';
@@ -144,5 +152,38 @@ describe('only the owner can change a listing', () => {
     r = res();
     await PropertyController.deletePropertyImage({ body: { property_id: PID, image_url: 'https://x' }, currentUser: { _id: 'u1' } } as any, r);
     expect(r.status).toHaveBeenCalledWith(403);
+  });
+});
+
+describe('duplicate warning and daily cap on create', () => {
+  const dup = jest.requireMock('../src/services/duplicates/duplicates.service');
+  const { ListingLimitError } = jest.requireActual('../src/services/duplicates/duplicates.service');
+  const candidate = { id: 'p9', title: 'My flat', banner: '', status: 'available', expired_by: null, signals: { distanceM: 10, samePostcodeUnit: false, priceClose: true } };
+  beforeEach(() => profile({ phone: '+2348012345678', whatsapp: '', email: '' }));
+
+  it('409 duplicate_suspected with the candidates, and nothing created', async () => {
+    dup.ownDuplicateCandidates.mockResolvedValueOnce([candidate]);
+    const r = res();
+    await PropertyController.addProperty(req({ title: 'Flat' }), r);
+    expect(r.status).toHaveBeenCalledWith(409);
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'duplicate_suspected', candidates: [candidate] }));
+    expect(PropertyService.createProperty).not.toHaveBeenCalled();
+  });
+
+  it('allow_duplicate goes ahead and remembers the pair as confirmed by the owner', async () => {
+    dup.ownDuplicateCandidates.mockResolvedValueOnce([candidate]);
+    const r = res();
+    await PropertyController.addProperty(req({ title: 'Flat', allow_duplicate: 'true' }), r);
+    expect(r.status).toHaveBeenCalledWith(201);
+    expect(dup.recordOwnerConfirmed).toHaveBeenCalledWith('p1', ['p9'], 'u1');
+    expect((PropertyService.createProperty as jest.Mock).mock.calls[0][1]).not.toHaveProperty('allow_duplicate');
+  });
+
+  it('429 listing_limit over the daily cap', async () => {
+    dup.assertListingQuota.mockRejectedValueOnce(new ListingLimitError(10));
+    const r = res();
+    await PropertyController.addProperty(req({ title: 'Flat' }), r);
+    expect(r.status).toHaveBeenCalledWith(429);
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'listing_limit' }));
   });
 });

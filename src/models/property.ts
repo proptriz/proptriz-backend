@@ -75,6 +75,13 @@ const propertySchema = new Schema<IProperty>(
       },
       coordinates: { type: [Number], required: true, default: [0, 0] },
     },
+    // Duplicate detection (WP7). All server-only: never returned by the public API.
+    // Same unit + deal + ~price, hashed; recomputed when price or location changes.
+    fingerprint: { type: String, select: false },
+    // Cloudinary perceptual hash of each photo.
+    image_hashes: { type: [{ url: String, phash: String, _id: false }], select: false, default: undefined },
+    // When the duplicate scan last looked at this listing; unset = scan it.
+    dupe_checked_at: { type: Date, select: false },
     // ISO 3166-1 alpha-2 of the pin (resolved server-side). Postcode features run only when "NG".
     country: { type: String, uppercase: true, minlength: 2, maxlength: 2 },
     // NIPOST postcode (Nigeria only). The full code and its segments are select:false so no
@@ -146,6 +153,13 @@ propertySchema.index(
   },
   { name: "geo_filter_idx" }
 );
+
+// 🔹 Duplicate detection: exact fingerprint and exact photo hash lookups, and the scan's queue.
+propertySchema.index({ fingerprint: 1 }, { name: "fingerprint_idx", sparse: true });
+propertySchema.index({ "image_hashes.phash": 1 }, { name: "image_phash_idx", sparse: true });
+propertySchema.index({ dupe_checked_at: 1 }, { name: "dupe_scan_idx" });
+// Listings per owner in the last 24 hours (daily cap).
+propertySchema.index({ user: 1, createdAt: -1 }, { name: "user_created_idx" });
 
 // 🔹 4. Text search (ONLY ONE text index)
 propertySchema.index(
