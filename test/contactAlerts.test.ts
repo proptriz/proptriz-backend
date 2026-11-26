@@ -5,14 +5,6 @@ jest.mock('../src/services/listingMatcher.service', () => ({
   processListingEvent: jest.fn().mockResolvedValue({ status: 'done' }),
 }));
 jest.mock('../src/utils/extractProperty', () => ({ __esModule: true, default: jest.fn() }));
-jest.mock('../src/services/duplicates/duplicates.service', () => ({
-  ...jest.requireActual('../src/services/duplicates/duplicates.service'),
-  assertListingQuota: jest.fn().mockResolvedValue(undefined),
-  ownDuplicateCandidates: jest.fn().mockResolvedValue([]),
-  recordOwnerConfirmed: jest.fn(),
-  refreshFingerprint: jest.fn().mockResolvedValue(null),
-  scanListing: jest.fn().mockResolvedValue(0),
-}));
 // The owner has contact details; the contact rule itself is tested in ownerContact.test.ts.
 jest.mock('../src/services/ownerContact.service', () => ({
   ...jest.requireActual('../src/services/ownerContact.service'),

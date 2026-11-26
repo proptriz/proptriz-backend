@@ -15,12 +15,7 @@ describe('entitlements', () => {
   });
 
   it("keeps today's behaviour for the placeholder limits", () => {
-    expect(entitlements()).toEqual({
-      savedSearches: 3, activeListings: null, featuredSlots: 0,
-      adminSend: { perMessage: 500, perDay: 2000, confirmAbove: 50 },
-      listingsPerDay: 10,
-      postcodeRechecksPerDay: 200,
-    });
+    expect(entitlements()).toEqual({ savedSearches: 3, activeListings: null, featuredSlots: 0 });
   });
 
   it('returns a copy, so a caller cannot change the plan table', () => {

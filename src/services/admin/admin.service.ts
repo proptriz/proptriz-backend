@@ -10,19 +10,22 @@ import PropertyContact from "../../models/propertyContact";
 import Landmark from "../../models/landmark";
 import AuthIdentity from "../../models/authIdentity";
 import UserSettings from "../../models/userSettings";
-import { DeviceToken } from "../../models/deviceToken";
+import { Notification } from "../../models/notification";
+import { DeviceToken, LIVE_DEVICE_DAYS, pruneStaleTokens } from "../../models/deviceToken";
 import { NotificationSettings } from "../../models/notificationSettings";
 import { AdminAction, AdminActionType, AdminTargetType } from "../../models/adminAction";
 import { PropertyStatusEnum } from "../../models/enums/PropertyStatusEnum";
 import { computeRatings } from "../../helpers/computeReview";
 import { deleteFromCloudinary } from "../misc/image.service";
+import { routeAlert } from "../alertRouter.service";
+import { appUrl } from "../notificationCopy";
 import { toListingSummary } from "../listingSummary";
 import {
   notifyAccountReinstated, notifyAccountSuspended, notifyListingDeleted, notifyListingExpired, notifyListingStatusChanged,
 } from "../moderationNotices.service";
+import { sendToTokens } from "../pushNotification.service";
 import { IUser } from "../../types";
 import logger from "../../config/loggingConfig";
-import { broadcastToAll, sendToOne } from "./adminSend.service";
 import { geoMatch, listingOwnersIn, parseGeo } from "./geo.service";
 
 export class AdminError extends Error {
@@ -448,22 +451,100 @@ export async function deleteLandmark(admin: IUser, id: string) {
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 
-/**
- * A system message to one user: inbox item plus push/email by their settings.
- * Goes through the admin send service (same validation, audit and report).
- */
+interface MessageInput { title: string; body: string; path: string }
+
+function parseMessage(body: any): MessageInput {
+  const title = typeof body?.title === "string" ? body.title.trim() : "";
+  const text = typeof body?.body === "string" ? body.body.trim() : "";
+  if (!title || !text) throw new AdminError("title and body are required");
+  if (title.length > 120) throw new AdminError("title is too long (max 120)");
+  if (text.length > 500) throw new AdminError("body is too long (max 500)");
+  // Only paths on our own site; never an outside link.
+  const path = typeof body?.path === "string" && /^\/[A-Za-z0-9\-._~/?#=&%]*$/.test(body.path) ? body.path : "/notifications";
+  return { title, body: text, path };
+}
+
+/** A system message to one user: inbox item plus push/email by their settings. */
 export async function notifyUser(admin: IUser, id: string, body: unknown) {
   toObjectId(id, "user id");
-  return sendToOne(admin, id, body);
+  const msg = parseMessage(body);
+  const now = new Date();
+  const outcome = await routeAlert({
+    userId: id,
+    type: "system",
+    dedupeKey: `admin:${now.getTime()}`,
+    url: appUrl(msg.path),
+    content: () => ({ title: msg.title, body: msg.body }),
+    email: "now",
+    immediate: true,
+  }, now);
+  await audit(admin, "notification.send", "user", id, { title: msg.title, outcome });
+  return outcome;
 }
 
 /**
- * Everyone active, through the admin send service: an announcement by default
- * (people's settings apply), a mandatory system message only when the admin
- * ticks "service message" and types the confirmation. Audited as notification.broadcast.
+ * A system message to every active user: an inbox row each, and one push to every
+ * live device of people who switched push on. No email (a broadcast is not worth one).
  */
 export async function broadcast(admin: IUser, body: unknown) {
-  return broadcastToAll(admin, body);
+  const msg = parseMessage(body);
+  const now = new Date();
+  const key = `broadcast:${now.getTime()}`;
+  const liveSince = new Date(now.getTime() - LIVE_DEVICE_DAYS * 24 * 60 * 60 * 1000);
+
+  const pushUserIds = await NotificationSettings.find({ pushEnabled: true }).distinct("userId");
+  const devices = await DeviceToken.find({ user: { $in: pushUserIds }, lastSeenAt: { $gte: liveSince } })
+    .select("user fcmToken").lean();
+  const withDevice = new Set(devices.map((d) => String(d.user)));
+
+  let inbox = 0;
+  const cursor = User.find({ status: { $ne: "suspended" } }).select("_id").lean().cursor({ batchSize: 1000 });
+  let batch: any[] = [];
+  const flush = async () => {
+    if (!batch.length) return;
+    try {
+      const res = await Notification.insertMany(batch, { ordered: false });
+      inbox += res.length;
+    } catch (err: any) {
+      inbox += err?.insertedDocs?.length ?? 0; // duplicates are dropped, the rest go in
+    }
+    batch = [];
+  };
+  for await (const u of cursor) {
+    const uid = String(u._id);
+    batch.push({
+      user: u._id,
+      type: "system",
+      title: msg.title,
+      body: msg.body,
+      url: appUrl(msg.path),
+      dedupeKey: key,
+      push: withDevice.has(uid) ? { status: "sent", at: now } : { status: "no_device" },
+      email: { status: "none" },
+    });
+    if (batch.length >= 1000) await flush();
+  }
+  await flush();
+
+  const tokens = devices.map((d) => d.fcmToken);
+  let push = { successCount: 0, failureCount: 0 };
+  if (tokens.length) {
+    try {
+      const result = await sendToTokens(tokens, {
+        title: msg.title,
+        body: msg.body,
+        data: { url: appUrl(msg.path), type: "system" },
+      });
+      if (result.failedTokens.length) await pruneStaleTokens(result.failedTokens);
+      push = { successCount: result.successCount, failureCount: result.failureCount };
+    } catch (err) {
+      logger.error("[Admin] Broadcast push failed:", err);
+    }
+  }
+
+  const details = { title: msg.title, inbox, devices: tokens.length, push };
+  await audit(admin, "notification.broadcast", "topic", "all-users", details);
+  return details;
 }
 
 // ─── Audit log ────────────────────────────────────────────────────────────────

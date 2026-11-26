@@ -29,8 +29,6 @@ function evalExpr(expr: any, row: Row): any {
   if ('$toLower' in expr) return String(evalExpr(expr.$toLower, row) ?? '').toLowerCase();
   if ('$toUpper' in expr) return String(evalExpr(expr.$toUpper, row) ?? '').toUpperCase();
   if ('$trim' in expr) return String(evalExpr(expr.$trim.input, row) ?? '').trim();
-  if ('$eq' in expr) { const [a, b] = expr.$eq; return evalExpr(a, row) === evalExpr(b, row); }
-  if ('$cond' in expr) { const [c, t, f] = expr.$cond; return evalExpr(c, row) ? evalExpr(t, row) : evalExpr(f, row); }
   if ('$ifNull' in expr) { const [a, b] = expr.$ifNull; const v = evalExpr(a, row); return v == null ? evalExpr(b, row) : v; }
   if ('$dateToString' in expr) return new Date(evalExpr(expr.$dateToString.date, row)).toISOString().slice(0, 10);
   return Object.fromEntries(Object.entries(expr).map(([k, v]) => [k, evalExpr(v, row)]));
@@ -50,11 +48,6 @@ function group(rows: Row[], spec: Row): Row[] {
       if (op === '$sum') g[field] = (g[field] ?? 0) + (typeof v === 'number' ? v : 0);
       else if (op === '$first') { if (!(field in g)) g[field] = v ?? null; }
       else if (op === '$max') { if (v != null && (g[field] == null || v > g[field])) g[field] = v; else g[field] ??= null; }
-      else if (op === '$push') { (g[field] ??= []).push(v ?? null); }
-      else if (op === '$addToSet') {
-        g[field] ??= [];
-        if (!g[field].some((x: any) => String(x) === String(v))) g[field].push(v);
-      }
       else if (op === '$avg') { g[`__n_${field}`] = (g[`__n_${field}`] ?? 0) + 1; g[`__s_${field}`] = (g[`__s_${field}`] ?? 0) + v; g[field] = g[`__s_${field}`] / g[`__n_${field}`]; }
       else throw new Error(`memoryModel: accumulator ${op} not supported`);
     }

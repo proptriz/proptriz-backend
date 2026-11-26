@@ -18,7 +18,6 @@ export interface IAlertEvent extends Document {
   attempts: number;
   matched: number;
   alerted: number;
-  skippedDuplicate?: number;
   note?: string;
   lastError?: string;
   processedAt?: Date;
@@ -37,8 +36,6 @@ const AlertEventSchema = new Schema<IAlertEvent>(
     attempts: { type: Number, default: 0 },
     matched: { type: Number, default: 0 },
     alerted: { type: Number, default: 0 },
-    /** People not alerted because they were alerted about a near-copy (same fingerprint) recently. */
-    skippedDuplicate: { type: Number, default: 0 },
     note: String,
     lastError: { type: String, maxlength: 500 },
     processedAt: Date,

@@ -43,20 +43,12 @@ jest.mock('../src/services/listingMatcher.service', () => ({ processPendingEvent
 jest.mock('../src/services/expiryWarnings.service', () => ({ sendExpiryWarnings: jest.fn() }));
 jest.mock('../src/services/imageCleanup.service', () => ({ runImageCleanup: jest.fn() }));
 jest.mock('../src/services/admin/admin.service', () => ({ expireStaleProperties: jest.fn(), SYSTEM_ACTOR: { display_name: 'system' } }));
-jest.mock('../src/services/admin/adminSend.service', () => ({ runPendingSends: jest.fn() }));
-jest.mock('../src/services/duplicates/duplicates.service', () => ({ runDuplicateScan: jest.fn() }));
-jest.mock('../src/services/review/priceStats.service', () => ({ runPriceStats: jest.fn() }));
-jest.mock('../src/services/ops/opsWatch.service', () => ({ runOpsWatch: jest.fn() }));
 
 import { sendDailyDigests, sendHeldPushes } from '../src/services/alertRouter.service';
 import { processPendingEvents } from '../src/services/listingMatcher.service';
 import { sendExpiryWarnings } from '../src/services/expiryWarnings.service';
 import { runImageCleanup } from '../src/services/imageCleanup.service';
 import { expireStaleProperties } from '../src/services/admin/admin.service';
-import { runPendingSends } from '../src/services/admin/adminSend.service';
-import { runDuplicateScan } from '../src/services/duplicates/duplicates.service';
-import { runPriceStats } from '../src/services/review/priceStats.service';
-import { runOpsWatch } from '../src/services/ops/opsWatch.service';
 import {
   dueJobs, getLastTickAt, JobLockedError, JOBS, LOCK_TTL_MS, runDueJobs, runJob, slotStart, TICK_ROW,
 } from '../src/services/jobs.service';
@@ -69,10 +61,6 @@ const RUNNERS = {
   'daily-digest': sendDailyDigests as jest.Mock,
   'image-cleanup': runImageCleanup as jest.Mock,
   'expire-stale': expireStaleProperties as jest.Mock,
-  'admin-sends': runPendingSends as jest.Mock,
-  'duplicate-scan': runDuplicateScan as jest.Mock,
-  'price-stats': runPriceStats as jest.Mock,
-  'ops-watch': runOpsWatch as jest.Mock,
 };
 const at = (iso: string) => new Date(`2026-11-22T${iso}:00.000Z`);
 const ran = (name: string, startedAt: Date, lastStatus = 'ok') => table.push({ name, lastStartedAt: startedAt, lastStatus, runs: 1 });
@@ -95,7 +83,7 @@ describe('due-job selection', () => {
     ran('process-alert-events', at('13:30')); // 5-minute job, 10m late
     ran('expiry-warnings', at('13:01'));      // hourly, ran this hour: not due
     const due = await dueJobs(at('13:45'));
-    expect(due.map((d) => d.name)).toEqual(['daily-digest', 'expire-stale', 'admin-sends', 'duplicate-scan', 'price-stats', 'ops-watch', 'image-cleanup', 'send-held', 'process-alert-events']);
+    expect(due.map((d) => d.name)).toEqual(['daily-digest', 'expire-stale', 'image-cleanup', 'send-held', 'process-alert-events']);
   });
 
   it('runs an hourly job once per clock hour, whatever minute the tick lands on', async () => {
@@ -162,10 +150,6 @@ describe('runDueJobs', () => {
     ran('expiry-warnings', at('12:00'));
     ran('image-cleanup', at('12:00'));
     ran('expire-stale', at('12:00'));
-    ran('admin-sends', at('12:00'));
-    ran('duplicate-scan', at('12:00'));
-    ran('price-stats', at('12:00'));
-    ran('ops-watch', at('12:00'));
     const summary = await runDueJobs(at('13:45'), { budgetMs: 8_000, clock });
     expect(summary.jobs[0]).toMatchObject({ name: 'daily-digest', status: 'ok' });
     expect(summary.jobs.slice(1).every((j) => j.status === 'skipped' && j.reason === 'time')).toBe(true);
@@ -181,10 +165,6 @@ describe('runDueJobs', () => {
     ran('expiry-warnings', at('13:01'));
     ran('image-cleanup', at('13:31'));
     ran('expire-stale', at('13:02'));
-    ran('admin-sends', at('13:45'));
-    ran('duplicate-scan', at('13:45'));
-    ran('price-stats', at('13:00'));
-    ran('ops-watch', at('13:45'));
     const summary = await runDueJobs(at('13:45'), { budgetMs: 50 });
     expect(summary.jobs).toEqual([{ name: 'daily-digest', status: 'timeout', durationMs: expect.any(Number) }]);
     expect(summary.durationMs).toBeLessThan(280);

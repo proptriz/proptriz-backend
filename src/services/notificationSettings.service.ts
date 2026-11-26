@@ -2,7 +2,7 @@
 import { Types } from 'mongoose';
 import {
   NotificationSettings, INotificationSettings, AlertTypeSwitches, SettingsLanguage,
-  DEFAULT_QUIET_HOURS, DEFAULT_DIGEST_HOUR, defaultTypeSwitches, ANNOUNCEMENT_DEFAULT_OPT_IN,
+  DEFAULT_QUIET_HOURS, DEFAULT_DIGEST_HOUR, defaultTypeSwitches,
 } from '../models/notificationSettings';
 import { SWITCHABLE_ALERT_TYPES } from '../models/notification';
 import { DEFAULT_TIMEZONE, isValidClockTime, isValidTimeZone } from '../utils/alertTime';
@@ -23,8 +23,6 @@ export interface NotificationPreferencesInput {
   quietHours?:      { enabled?: boolean; start?: string; end?: string };
   digestHour?:      number;
   types?:           Partial<Record<string, boolean>>;
-  announcementPush?:  boolean;
-  announcementEmail?: boolean;
 }
 
 export interface NotificationPreferencesDTO {
@@ -38,9 +36,6 @@ export interface NotificationPreferencesDTO {
   quietHours:      { enabled: boolean; start: string; end: string };
   digestHour:      number;
   types:           AlertTypeSwitches;
-  /** Announcements by push / email (opt-in). Inbox follows types.announcement. */
-  announcementPush:  boolean;
-  announcementEmail: boolean;
   updatedAt:       Date;
 }
 
@@ -79,9 +74,6 @@ function assertPreferencesValid(input: NotificationPreferencesInput) {
 
   if (input.digestHour !== undefined) {
     if (!Number.isInteger(input.digestHour) || input.digestHour < 0 || input.digestHour > 23) fail('Digest hour must be a whole number from 0 to 23');
-  }
-  for (const key of ['announcementPush', 'announcementEmail'] as const) {
-    if (input[key] !== undefined && typeof input[key] !== 'boolean') fail(`${key} must be true or false`);
   }
 
   if (input.quietHours !== undefined) {
@@ -126,9 +118,6 @@ export function toSettingsDTO(doc: INotificationSettings): NotificationPreferenc
     },
     digestHour: Number.isInteger(doc.digestHour) ? doc.digestHour : DEFAULT_DIGEST_HOUR,
     types,
-    // Rows saved before these fields existed read back with the default (no migration).
-    announcementPush:  typeof doc.announcementPush === 'boolean' ? doc.announcementPush : ANNOUNCEMENT_DEFAULT_OPT_IN,
-    announcementEmail: typeof doc.announcementEmail === 'boolean' ? doc.announcementEmail : ANNOUNCEMENT_DEFAULT_OPT_IN,
     updatedAt: doc.updatedAt,
   };
 }
@@ -213,8 +202,6 @@ export async function updateNotificationSettings(
   if (input.timezone !== undefined) existing.timezone = input.timezone;
   if (input.language !== undefined) existing.language = input.language as SettingsLanguage;
   if (input.digestHour !== undefined) existing.digestHour = input.digestHour;
-  if (input.announcementPush !== undefined) existing.announcementPush = input.announcementPush;
-  if (input.announcementEmail !== undefined) existing.announcementEmail = input.announcementEmail;
 
   if (input.quietHours !== undefined) {
     const current = toSettingsDTO(existing).quietHours;

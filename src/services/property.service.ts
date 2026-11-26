@@ -3,8 +3,7 @@ import { buildGeoSearchCriteria } from "../helpers/buildFilter";
 import Property from "../models/property";
 import { IProperty, IUser } from "../types";
 import { PipelineStage, FilterQuery, UpdateQuery } from "mongoose";
-import { deleteFromCloudinary, markImagesAttached, uploadImage } from "./misc/image.service";
-import { listingFingerprint } from "./duplicates/signals";
+import { deleteFromCloudinary, markImagesAttached, uploadToCloudinary } from "./misc/image.service";
 import { ListForEnum } from "../models/enums/ListForEnum";
 import UserSettings, { UserSettingsType } from "../models/userSettings";
 import { PropertyStatusEnum } from "../models/enums/PropertyStatusEnum";
@@ -69,7 +68,7 @@ class PropertyService {
       // Upload to Cloudinary. The suffix keeps every upload's id unique: with
       // overwrite on, "slug-3" could otherwise replace an image still in use
       // (after a delete renumbers) or the very image being replaced.
-      const { url: imageUrl, phash } = await uploadImage(
+      const imageUrl = await uploadToCloudinary(
         file.buffer,
         `properties/${property.category}`,
         `${property.slug}-${imageNumber}-${Date.now().toString(36)}`
@@ -102,12 +101,6 @@ class PropertyService {
       await property.save();
       saved = true;
       await markImagesAttached([imageUrl]);
-      // Photo hashes for duplicate detection; the listing is queued for the duplicate scan again.
-      if (oldImage) await Property.updateOne({ _id: property._id }, { $pull: { image_hashes: { url: oldImage } } });
-      await Property.updateOne(
-        { _id: property._id },
-        { ...(phash ? { $push: { image_hashes: { url: imageUrl, phash } } } : {}), $unset: { dupe_checked_at: 1 } },
-      );
       if (oldImage && oldImage !== imageUrl && !property.images.includes(oldImage)) {
         await deleteFromCloudinary([oldImage], "replaced");
       }
@@ -141,7 +134,6 @@ class PropertyService {
         property.banner = property.images[0] || ""; // set to first image or empty
       }
       await property.save();
-      await Property.updateOne({ _id: property._id }, { $pull: { image_hashes: { url: imageUrl } } });
       // Delete from Cloudinary only once the listing no longer points at it (queued on failure).
       await deleteFromCloudinary([imageUrl], "owner_delete");
       return property;
@@ -197,9 +189,6 @@ class PropertyService {
         },
         features: propertyData.features || [],
       });
-
-      // Duplicate detection: same unit + deal + ~price (server only, never returned).
-      property.set("fingerprint", listingFingerprint(property.toObject() as any) ?? undefined);
 
       // ✅ Step 1: Save first to trigger pre-save hook for slug
       const savedProperty = await property.save();

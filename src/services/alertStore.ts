@@ -18,7 +18,6 @@ export interface NewNotification {
   propertyId?: string;
   savedSearchId?: string;
   dedupeKey: string;
-  fingerprint?: string;
 }
 
 export interface StoredNotification {
@@ -73,7 +72,6 @@ export async function insertNotification(input: NewNotification): Promise<Stored
       property: input.propertyId ? id(input.propertyId) : undefined,
       savedSearch: input.savedSearchId ? id(input.savedSearchId) : undefined,
       dedupeKey: input.dedupeKey,
-      ...(input.fingerprint ? { fingerprint: input.fingerprint } : {}),
     });
     return toStored(doc);
   } catch (err: any) {

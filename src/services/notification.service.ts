@@ -14,14 +14,13 @@ import { AlertOutcome, routeAlert } from './alertRouter.service';
  */
 export async function notifyNewListing(
   userId: string,
-  opts: { listing: ListingSummary; savedSearchId?: string; searchName?: string; instant?: boolean; fingerprint?: string },
+  opts: { listing: ListingSummary; savedSearchId?: string; searchName?: string; instant?: boolean },
 ): Promise<AlertOutcome> {
   const { listing } = opts;
   return routeAlert({
     userId,
     type: 'new_listing',
     propertyId: listing.id,
-    fingerprint: opts.fingerprint,
     savedSearchId: opts.savedSearchId,
     // A search set to a daily digest never pushes: it goes to the inbox and the digest email.
     push: opts.instant === false ? 'never' : 'auto',

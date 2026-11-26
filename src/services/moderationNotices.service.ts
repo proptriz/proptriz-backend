@@ -36,8 +36,6 @@ export function notifyListingStatusChanged(
   from: string,
   to: string,
   now: Date = new Date(),
-  /** Shown to the owner when the listing is hidden (e.g. "Duplicate of another listing"). */
-  reason?: string,
 ) {
   if (from === to) return Promise.resolve(null);
   const status = to as ListingStatus;
@@ -51,7 +49,7 @@ export function notifyListingStatusChanged(
       url: kind === 'hidden' ? editListingUrl(listing.id) : listingUrl(listing.id),
       content: (locale) => {
         const m = alertCopy(locale).moderation;
-        if (kind === 'hidden') return { title: m.hiddenTitle, body: m.hiddenBody(listing.title, reason) };
+        if (kind === 'hidden') return { title: m.hiddenTitle, body: m.hiddenBody(listing.title) };
         if (kind === 'restored') return { title: m.restoredTitle, body: m.restoredBody(listing.title) };
         return { title: m.statusTitle, body: m.statusBody(listing.title, m.statusName[status] ?? to) };
       },

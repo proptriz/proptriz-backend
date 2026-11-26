@@ -65,7 +65,7 @@ interface AlertCopy {
   moderation: {
     statusName: Record<'available' | 'sold' | 'rented' | 'unavailable' | 'expired', string>;
     hiddenTitle: string;
-    hiddenBody: (title: string, reason?: string) => string;
+    hiddenBody: (title: string) => string;
     restoredTitle: string;
     restoredBody: (title: string) => string;
     statusTitle: string;
@@ -143,7 +143,7 @@ const en: AlertCopy = {
   moderation: {
     statusName: { available: 'available', sold: 'sold', rented: 'rented', unavailable: 'unavailable', expired: 'expired' },
     hiddenTitle: 'Your listing was hidden',
-    hiddenBody: (title, reason) => `Our team hid "${title}" from search.${reason ? ` Reason: ${reason}` : ''} Edit it or contact support if you think this is a mistake.`,
+    hiddenBody: (title) => `Our team hid "${title}" from search. Edit it or contact support if you think this is a mistake.`,
     restoredTitle: 'Your listing is visible again',
     restoredBody: (title) => `Our team made "${title}" visible in search again.`,
     statusTitle: 'Your listing was updated',
@@ -225,7 +225,7 @@ const fr: AlertCopy = {
   moderation: {
     statusName: { available: 'disponible', sold: 'vendue', rented: 'louée', unavailable: 'indisponible', expired: 'expirée' },
     hiddenTitle: 'Votre annonce a été masquée',
-    hiddenBody: (title, reason) => `Notre équipe a masqué « ${title} » des recherches.${reason ? ` Motif : ${reason}` : ''} Modifiez-la ou contactez le support si vous pensez qu'il s'agit d'une erreur.`,
+    hiddenBody: (title) => `Notre équipe a masqué « ${title} » des recherches. Modifiez-la ou contactez le support si vous pensez qu'il s'agit d'une erreur.`,
     restoredTitle: 'Votre annonce est de nouveau visible',
     restoredBody: (title) => `Notre équipe a rendu « ${title} » de nouveau visible dans les recherches.`,
     statusTitle: 'Votre annonce a été mise à jour',
@@ -307,7 +307,7 @@ const sw: AlertCopy = {
   moderation: {
     statusName: { available: 'linapatikana', sold: 'limeuzwa', rented: 'limepangishwa', unavailable: 'halipatikani', expired: 'limeisha muda' },
     hiddenTitle: 'Tangazo lako limefichwa',
-    hiddenBody: (title, reason) => `Timu yetu imeficha "${title}" kwenye utafutaji.${reason ? ` Sababu: ${reason}` : ''} Lihariri au wasiliana na huduma kwa wateja ikiwa unadhani ni kosa.`,
+    hiddenBody: (title) => `Timu yetu imeficha "${title}" kwenye utafutaji. Lihariri au wasiliana na huduma kwa wateja ikiwa unadhani ni kosa.`,
     restoredTitle: 'Tangazo lako linaonekana tena',
     restoredBody: (title) => `Timu yetu imefanya "${title}" lionekane tena kwenye utafutaji.`,
     statusTitle: 'Tangazo lako limesasishwa',

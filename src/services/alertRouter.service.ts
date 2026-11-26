@@ -20,19 +20,6 @@ export const DIGEST_MAX_ITEMS = 10;
 
 export type EmailMode = 'digest' | 'now' | 'none';
 
-/**
- * Announcements (news from Proptriz) are opt-in beyond the inbox: push only for
- * people who switched announcementPush on, email only with announcementEmail.
- * Every other type, including mandatory "system" messages, is unchanged.
- */
-export function announcementChannels(
-  type: AlertType,
-  settings: Pick<NotificationPreferencesDTO, 'announcementPush' | 'announcementEmail'>,
-): { push: boolean; email: boolean } {
-  if (type !== 'announcement') return { push: true, email: true };
-  return { push: !!settings.announcementPush, email: !!settings.announcementEmail };
-}
-
 export interface AlertRequest {
   userId: string;
   type: AlertType;
@@ -45,8 +32,6 @@ export interface AlertRequest {
   imageUrl?: string;
   /** One alert per person per key. Defaults to `${type}:${propertyId}`. */
   dedupeKey?: string;
-  /** new_listing: the listing's fingerprint (stored, never shown). */
-  fingerprint?: string;
   /** 'digest' (default): daily digest as a fallback. 'now': its own email straight away. */
   email?: EmailMode;
   /** Custom template for email 'now'; the generic alert email is used otherwise. */
@@ -123,26 +108,20 @@ export async function routeAlert(request: AlertRequest, now: Date = new Date()):
     propertyId: request.propertyId,
     savedSearchId: request.savedSearchId,
     dedupeKey,
-    fingerprint: request.fingerprint,
   });
   if (!notification) return { status: 'duplicate' };
 
   // 2. Push
-  const optIn = announcementChannels(request.type, settings);
   let push: PushStatus;
   if (request.push === 'never') {
     push = 'skipped';
     await store.setPushResult(notification.id, 'skipped');
-  } else if (!optIn.push) {
-    push = 'off'; // announcement, and the person did not opt in to announcement pushes
-    await store.setPushResult(notification.id, 'off');
   } else {
-    // Announcements always respect quiet hours and the daily cap.
-    push = await deliverPush(notification, settings, now, request.type === 'announcement' ? false : request.immediate);
+    push = await deliverPush(notification, settings, now, request.immediate);
   }
 
   // 3. Email
-  const hasEmail = settings.emailEnabled && !!settings.email && optIn.email;
+  const hasEmail = settings.emailEnabled && !!settings.email;
   const mode = request.email ?? 'digest';
   let email: EmailStatus = 'none';
 
