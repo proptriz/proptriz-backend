@@ -11,6 +11,7 @@ export const ALERT_TYPES = [
   'review',          // new review on the agent's listing
   'agent_report',    // weekly reach numbers
   'demand',          // what seekers want in the agent's area
+  'announcement',    // news from Proptriz sent by an admin; can be switched off
   'system',          // account and test messages; cannot be switched off
 ] as const;
 export type AlertType = typeof ALERT_TYPES[number];
@@ -104,6 +105,8 @@ NotificationSchema.index(
   { 'email.status': 1, user: 1 },
   { partialFilterExpression: { 'email.status': { $in: ['pending', 'after_24h'] } } }
 );
+// Delivery report for an admin send (all rows share the key "admin:<sendId>").
+NotificationSchema.index({ dedupeKey: 1 }, { name: 'dedupe_key_report_idx' });
 // Daily cap: instant pushes sent to one person today.
 NotificationSchema.index({ user: 1, 'push.at': -1 });
 // Old rows delete themselves.
