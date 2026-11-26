@@ -112,6 +112,9 @@ export interface IProperty extends BaseDocument {
   place?: PropertyPlace; // state / LGA / area names for the pin (any country)
   status: string; // (available, sold, unavailable, rented)
   hidden_by_suspension?: boolean; // hidden by an admin suspension of the owner
+  fingerprint?: string;           // duplicate detection (server only)
+  image_hashes?: { url: string; phash?: string }[];
+  dupe_checked_at?: Date;
 };
 
   export interface IAgent extends Document { 

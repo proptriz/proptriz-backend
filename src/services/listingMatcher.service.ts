@@ -14,6 +14,8 @@ import { PropertyStatusEnum } from '../models/enums/PropertyStatusEnum';
 import { listingLocationKeys } from './locationKeys';
 import { toListingSummary } from './listingSummary';
 import { notifyNewListing } from './notification.service';
+import { Notification } from '../models/notification';
+import { DUPLICATE_RULES } from '../config/duplicates';
 
 /** Searches read and handled per round. */
 export const MATCH_CHUNK = 200;
@@ -136,6 +138,25 @@ export interface EventResult {
 }
 
 /** Alerts everyone whose saved search matches this event's listing. Resumable. */
+/** People (of these) who got a new-listing alert for a listing with this fingerprint in the last few days. */
+export async function recentlyAlertedAbout(
+  fingerprint: string | undefined,
+  userIds: string[],
+  listingId: unknown,
+  now: Date,
+): Promise<Set<string>> {
+  if (!fingerprint || !userIds.length) return new Set();
+  const since = new Date(now.getTime() - DUPLICATE_RULES.alertSkipDays * 86_400_000);
+  const users = await Notification.find({
+    user: { $in: userIds.map((id) => new Types.ObjectId(id)) },
+    type: 'new_listing',
+    fingerprint,
+    createdAt: { $gte: since },
+    property: { $ne: listingId },
+  }).distinct('user');
+  return new Set(users.map(String));
+}
+
 export async function processListingEvent(
   eventId: string,
   opts: { now?: Date; budgetMs?: number; chunk?: number } = {},
@@ -159,7 +180,7 @@ export async function processListingEvent(
 
   try {
     const listing = await Property.findById(event.property)
-      .select('+postcode.segments.state +postcode.segments.lga +postcode.segments.district +postcode.segments.area')
+      .select('+postcode.segments.state +postcode.segments.lga +postcode.segments.district +postcode.segments.area +fingerprint')
       .lean();
 
     if (!listing || listing.status !== PropertyStatusEnum.available || new Date(listing.expired_by) <= now) {
@@ -172,6 +193,8 @@ export async function processListingEvent(
     let cursor: Types.ObjectId | undefined = event.cursor ?? undefined;
     let matched = event.matched;
     let alerted = event.alerted;
+    let skippedDuplicate = event.skippedDuplicate ?? 0;
+    const fingerprint: string | undefined = (listing as any).fingerprint || undefined;
 
     for (;;) {
       const searches = await SavedSearch.find(buildMatchQuery(matchable, keys, cursor))
@@ -182,8 +205,12 @@ export async function processListingEvent(
 
       const hits = searches.filter((s) => keywordsMatch(s.keywords, matchable));
       const suspended = await suspendedAmong([...new Set(hits.map((s) => String(s.user)))]);
-      const people = groupByUser(hits.filter((s) => !suspended.has(String(s.user))));
-      matched += people.length;
+      const matchedPeople = groupByUser(hits.filter((s) => !suspended.has(String(s.user))));
+      matched += matchedPeople.length;
+      // Already alerted about a near-copy (same fingerprint) in the last 14 days: skip, once per chunk.
+      const recent = await recentlyAlertedAbout(fingerprint, matchedPeople.map((p) => p.userId), listing._id, now);
+      const people = matchedPeople.filter((p) => !recent.has(p.userId));
+      skippedDuplicate += matchedPeople.length - people.length;
 
       await inBatches(people, SEND_CONCURRENCY, async (person) => {
         try {
@@ -192,6 +219,7 @@ export async function processListingEvent(
             savedSearchId: person.searchId,
             searchName: person.searchName,
             instant: person.instant,
+            fingerprint,
           });
           if (outcome.status === 'created') alerted += 1;
         } catch (err) {
@@ -205,7 +233,7 @@ export async function processListingEvent(
       }
 
       cursor = searches[searches.length - 1]._id as Types.ObjectId;
-      await AlertEvent.updateOne({ _id: event._id }, { $set: { cursor, matched, alerted } });
+      await AlertEvent.updateOne({ _id: event._id }, { $set: { cursor, matched, alerted, skippedDuplicate } });
       event.matched = matched;
       event.alerted = alerted;
 
