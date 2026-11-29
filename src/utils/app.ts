@@ -25,9 +25,14 @@ if (!process.env.CORS_ORIGIN_URL) {
 
 const normalize = (u: string) => u.replace(/\/$/, "");
 
-const allowedOrigins = process.env.CORS_ORIGIN_URL!
-  .split(",")
-  .map(o => normalize(o.trim()));
+// The Android and iOS apps (Capacitor) load the bundled web app from these
+// origins, so they are always allowed alongside CORS_ORIGIN_URL.
+export const MOBILE_APP_ORIGINS = ["https://localhost", "capacitor://localhost"];
+
+const allowedOrigins = [
+  ...process.env.CORS_ORIGIN_URL!.split(",").map(o => normalize(o.trim())),
+  ...MOBILE_APP_ORIGINS,
+];
 
 const app = express();
 

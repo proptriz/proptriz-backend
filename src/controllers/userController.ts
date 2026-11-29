@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
 import * as UserService from "../services/user.service";
 import * as jwtHelper from "../helpers/jwt";
-import googleClient from "../config/googleClient";
+import googleClient, { googleClientIds } from "../config/googleClient";
+import { verifyAppleIdentityToken, AppleTokenError } from "../services/appleAuth.service";
 import { IUser } from "../types";
 import logger from "../config/loggingConfig";
 import { env } from "../utils/env";
@@ -91,7 +92,7 @@ export const autoLoginUser = async(req: Request, res: Response) => {
 export const authenticateGoogleUser = async (req: Request, res: Response) => {
   try {
     const idToken = req.body.idToken;
-    logger.info("Authenticating Google user with provided ID token.", {idToken});
+    logger.info("Authenticating Google user.");
 
     if (!idToken) {
       return res.status(400).json({ message: "Missing idToken" });
@@ -100,7 +101,7 @@ export const authenticateGoogleUser = async (req: Request, res: Response) => {
     // Verify token signature + claims
     const ticket = await googleClient.verifyIdToken({
       idToken,
-      audience: env.GOOGLE_CLIENT_ID, // important!
+      audience: googleClientIds, // web client ID plus the native app client IDs
     });
 
     const payload = ticket.getPayload();
@@ -145,6 +146,61 @@ export const authenticateGoogleUser = async (req: Request, res: Response) => {
   } catch (err) {
     logger.error("Google auth error:", err);
     return res.status(401).json({ message: "Google token verification failed" });
+  }
+};
+
+/**
+ * POST /users/authenticate/apple — Sign in with Apple from the iOS app.
+ * Body: { identityToken, givenName?, familyName? }. Apple only sends the
+ * person's name to the app on the first sign-in, so the app passes it along.
+ */
+export const authenticateAppleUser = async (req: Request, res: Response) => {
+  try {
+    const { identityToken, givenName, familyName } = req.body ?? {};
+    if (!identityToken || typeof identityToken !== "string") {
+      return res.status(400).json({ message: "Missing identityToken" });
+    }
+
+    const apple = await verifyAppleIdentityToken(identityToken);
+    const name = [givenName, familyName]
+      .filter((part) => typeof part === "string" && part.trim())
+      .join(" ")
+      .trim();
+
+    const { user, requiresOnboarding } = await UserService.resolveUser(
+      AuthProvider.apple,
+      apple.sub,
+      {
+        email: apple.email,
+        email_verified: apple.email_verified,
+        name: name || undefined,
+      }
+    );
+
+    if (!user) throw new Error("Error finding or creating a user");
+
+    if (user.status === "suspended") {
+      logger.warn(`Suspended user ${user._id} tried to sign in.`);
+      return res.status(403).json({ message: "Account suspended", code: "ACCOUNT_SUSPENDED" });
+    }
+
+    const token = jwtHelper.generateUserToken(user);
+    const expiresDate = new Date(Date.now() + 1 * 24 * 60 * 60 * 1000); // 1 day
+
+    logger.info(`User authenticated with Apple: ${user._id}`);
+
+    return res.cookie("token", token, {httpOnly: true, expires: expiresDate, secure: true, priority: "high", sameSite: "lax"}).status(200).json({
+      user,
+      token,
+      requiresOnboarding,
+    });
+  } catch (err) {
+    if (err instanceof AppleTokenError) {
+      logger.warn("Apple token rejected:", err.message);
+      return res.status(401).json({ message: "Apple token verification failed" });
+    }
+    logger.error("Apple auth error:", err);
+    return res.status(500).json({ message: "Apple sign-in failed; please try again" });
   }
 };
 
