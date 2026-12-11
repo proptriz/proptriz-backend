@@ -141,7 +141,12 @@ userRoutes.post(
 );
 
 userRoutes.post(
-  "/authenticate/facebook", 
+  "/authenticate/apple",
+  userController.authenticateAppleUser
+);
+
+userRoutes.post(
+  "/authenticate/facebook",
   userController.authenticateGoogleUser
 );
 
