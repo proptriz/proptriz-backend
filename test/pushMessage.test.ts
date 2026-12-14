@@ -30,6 +30,24 @@ describe('buildTokenMessage', () => {
   it('asks the push service to deliver promptly', () => {
     const msg = buildTokenMessage('t', { title: 'a', body: 'b' }) as any;
     expect(msg.webpush.headers.Urgency).toBe('high');
+    expect(msg.android.priority).toBe('high');
+  });
+
+  it('gives the Android app a visible notification on its alerts channel', () => {
+    const msg = buildTokenMessage('tok-1', payload) as any;
+    expect(msg.android.notification).toEqual({
+      title: 'New listing',
+      body: '3 bed in Lekki',
+      imageUrl: 'https://proptriz.com/a.png',
+      channelId: 'proptriz_alerts',
+    });
+    // The web path stays data-only: no top-level notification block.
+    expect(msg.notification).toBeUndefined();
+  });
+
+  it('leaves the Android image out when there is none', () => {
+    const msg = buildTokenMessage('t', { title: 'a', body: 'b' }) as any;
+    expect(msg.android.notification.imageUrl).toBeUndefined();
   });
 });
 
