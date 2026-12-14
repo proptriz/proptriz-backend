@@ -197,8 +197,24 @@ export function buildTokenMessage(token: string, payload: PushPayload): Message 
       ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
     },
     webpush: { headers: { Urgency: "high", TTL: "86400" } },
+    // FCM applies this block only on Android app installs; browsers ignore it.
+    // Android shows nothing for a data-only message while the app is closed, so
+    // the app gets a visible notification. The data above still rides along for taps.
+    android: {
+      priority: "high",
+      ttl: 86_400_000,
+      notification: {
+        title: payload.title,
+        body: payload.body,
+        channelId: ANDROID_CHANNEL_ID,
+        ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
+      },
+    },
   };
 }
+
+/** The notification channel the Android app creates on start (see the app's nativePush.ts). */
+export const ANDROID_CHANNEL_ID = "proptriz_alerts";
 
 /** Send to a single FCM token. */
 export async function sendToToken(token: string, payload: PushPayload): Promise<string> {
