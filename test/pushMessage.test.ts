@@ -45,6 +45,17 @@ describe('buildTokenMessage', () => {
     expect(msg.notification).toBeUndefined();
   });
 
+  it('gives the iPhone app a visible notification with sound, valid for a day', () => {
+    const before = Math.floor(Date.now() / 1000);
+    const msg = buildTokenMessage('tok-1', payload) as any;
+    expect(msg.apns.payload.aps).toEqual({
+      alert: { title: 'New listing', body: '3 bed in Lekki' },
+      sound: 'default',
+    });
+    expect(msg.apns.headers['apns-priority']).toBe('10');
+    expect(Number(msg.apns.headers['apns-expiration'])).toBeGreaterThanOrEqual(before + 86_400);
+  });
+
   it('leaves the Android image out when there is none', () => {
     const msg = buildTokenMessage('t', { title: 'a', body: 'b' }) as any;
     expect(msg.android.notification.imageUrl).toBeUndefined();

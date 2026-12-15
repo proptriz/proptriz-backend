@@ -210,6 +210,17 @@ export function buildTokenMessage(token: string, payload: PushPayload): Message 
         ...(payload.imageUrl ? { imageUrl: payload.imageUrl } : {}),
       },
     },
+    // Same for the iPhone app: FCM applies this block only to iOS app installs.
+    // No image: iOS shows one only with a separate notification extension.
+    apns: {
+      headers: {
+        "apns-priority": "10",
+        "apns-expiration": String(Math.floor(Date.now() / 1000) + 86_400),
+      },
+      payload: {
+        aps: { alert: { title: payload.title, body: payload.body }, sound: "default" },
+      },
+    },
   };
 }
 
