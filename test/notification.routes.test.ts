@@ -45,6 +45,7 @@ import * as jobs from '../src/services/jobs.service';
 import { decodeUserToken } from '../src/helpers/jwt';
 import * as deviceToken from '../src/models/deviceToken';
 import * as push from '../src/services/pushNotification.service';
+import { updateNotificationSettings } from '../src/services/notificationSettings.service';
 
 const USER_ID = '64b7f0c2a1b2c3d4e5f60718';
 const OTHER_USER_ID = '64b7f0c2a1b2c3d4e5f60999';
@@ -94,6 +95,31 @@ describe('notification routes require the right caller', () => {
     const b = await request(app).post('/notifications/custom').set('Authorization', 'Bearer t').send({ subject: 's', title: 't', body: 'b' });
     expect(a.status).toBe(404);
     expect(b.status).toBe(404);
+  });
+});
+
+describe('saving settings', () => {
+  beforeEach(signedIn);
+  const save = (body: object) =>
+    request(app).patch('/notifications/settings').set('Authorization', 'Bearer t').send(body);
+
+  it('passes every switch on the settings page to the service, announcements included', async () => {
+    const body = {
+      emailEnabled: true, email: 'ada@example.com', whatsappEnabled: false, pushEnabled: true,
+      timezone: 'Africa/Lagos', language: 'en', quietHours: { enabled: true, start: '21:00', end: '07:00' },
+      digestHour: 8, types: { review: false }, announcementPush: true, announcementEmail: true,
+    };
+    (updateNotificationSettings as jest.Mock).mockResolvedValue(body);
+
+    const res = await save(body);
+    expect(res.status).toBe(200);
+    expect(updateNotificationSettings).toHaveBeenCalledWith(USER_ID, expect.objectContaining(body));
+  });
+
+  it('rejects an announcement switch that is not true or false', async () => {
+    (updateNotificationSettings as jest.Mock).mockClear();
+    expect((await save({ announcementPush: 'yes' })).status).toBe(400);
+    expect(updateNotificationSettings).not.toHaveBeenCalled();
   });
 });
 
