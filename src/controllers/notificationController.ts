@@ -81,7 +81,7 @@ export const updateSettings =  async (req: Request, res: Response) => {
 
   const {
     emailEnabled, email, whatsappEnabled, whatsappNumber, pushEnabled,
-    timezone, language, quietHours, digestHour, types,
+    timezone, language, quietHours, digestHour, types, announcementPush, announcementEmail,
   } = req.body ?? {};
 
   // Basic type guarding — reject obviously malformed payloads before hitting the service
@@ -94,6 +94,8 @@ export const updateSettings =  async (req: Request, res: Response) => {
     (timezone !== undefined && typeof timezone !== 'string') ||
     (language !== undefined && typeof language !== 'string') ||
     (digestHour !== undefined && typeof digestHour !== 'number') ||
+    (announcementPush !== undefined && typeof announcementPush !== 'boolean') ||
+    (announcementEmail !== undefined && typeof announcementEmail !== 'boolean') ||
     (quietHours !== undefined && (typeof quietHours !== 'object' || quietHours === null || Array.isArray(quietHours))) ||
     (types !== undefined && (typeof types !== 'object' || types === null || Array.isArray(types)))
   ) {
@@ -112,6 +114,8 @@ export const updateSettings =  async (req: Request, res: Response) => {
       quietHours,
       digestHour,
       types,
+      announcementPush,
+      announcementEmail,
     });
     return res.json({ settings, message: 'Notification preferences saved' });
   } catch (err) {

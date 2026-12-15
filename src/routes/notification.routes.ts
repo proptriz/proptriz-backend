@@ -14,7 +14,8 @@ notificationRoutes.get('/settings', verifyToken, notificationController.getUsers
 
 // PATCH /notifications/settings — partial update
 // Body: { emailEnabled?, email?, whatsappEnabled?, whatsappNumber?, pushEnabled?,
-//         timezone?, language?, quietHours?: { enabled?, start?, end? }, digestHour?, types?: { [type]: boolean } }
+//         timezone?, language?, quietHours?: { enabled?, start?, end? }, digestHour?, types?: { [type]: boolean },
+//         announcementPush?, announcementEmail? }
 notificationRoutes.patch('/settings', verifyToken, notificationController.updateSettings);
 
 // GET /notifications — inbox, newest first. Query: ?limit=20&cursor=<nextCursor>
